@@ -67,7 +67,8 @@ static class SelfUpdate
             Swap(exe + ".new", exe);
             Note($"updated to {found.Tag}");
             release();
-            Process.Start(new ProcessStartInfo(exe, RestartFlag) { UseShellExecute = false });
+            // Through the shell, as a double-click would.
+            Process.Start(new ProcessStartInfo(exe, RestartFlag) { UseShellExecute = true });
             return true;
         }
         catch (Exception ex) when (ex is AppError or HttpRequestException or IOException or UnauthorizedAccessException
@@ -115,6 +116,7 @@ static class SelfUpdate
         readonly Found _found;
         readonly string _destination;
         int _percent;
+        bool _finished;  // the download ended: the window closes by itself, which is not the user giving up
         public Exception? Failure { get; private set; }
 
         public UpdateWindow(Found found, string destination)
@@ -140,7 +142,7 @@ static class SelfUpdate
             {
                 try { Catalog.Download(_found.Url, _found.Digest, _found.Size, _destination, p => Post(() => { _percent = p; Invalidate(); }), minutes: 5); }
                 catch (Exception ex) { Failure ??= ex; }
-                Post(Close);
+                Post(() => { _finished = true; Close(); });
             });
         }
 
@@ -158,7 +160,8 @@ static class SelfUpdate
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.UserClosing) Failure ??= new OperationCanceledException("closed");
+            // Close() reports UserClosing too: only a window closed before the download ended was given up.
+            if (!_finished) Failure ??= new OperationCanceledException("closed by the user");
             base.OnFormClosing(e);
         }
 
