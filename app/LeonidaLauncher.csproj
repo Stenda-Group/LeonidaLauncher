@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>LeonidaLauncher</AssemblyName>
+    <RootNamespace>LeonidaLauncher</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>Leonida Launcher</Product>
+    <Description>One launcher for the GTA VI ports of the larp family (LarpCity, CNF, VODKA)</Description>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <DebugType>embedded</DebugType>
+    <!-- dist holds the exe and nothing else: no documentation files of the packages. -->
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <PublishDocumentationFiles>false</PublishDocumentationFiles>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>wwwroot\img\icon.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+  </ItemGroup>
+
+  <!-- Reading a save (title, progress) is Leonida Save Editor's own code: compiled in from its sources, not copied. -->
+  <ItemGroup>
+    <Compile Include="..\..\LeonidaSaveEditor\Format\*.cs" Link="SaveFormat\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- The interface (HTML, CSS, JS, images), served from the exe by MainWindow. -->
+  <ItemGroup>
+    <EmbeddedResource Include="wwwroot\**\*" LogicalName="www/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

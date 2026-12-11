@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Leonida Launcher</title>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<!-- The backdrop: an original drawing (sky, sun, grid, palms), no game artwork. -->
+<div class="scene" aria-hidden="true">
+  <div class="sky"></div>
+  <div class="stars"></div>
+  <div class="sun"></div>
+  <div class="haze"></div>
+  <div class="grid"></div>
+  <svg class="palms" viewBox="0 0 1200 420" preserveAspectRatio="xMaxYMax slice">
+    <g fill="#07040f">
+      <g id="palm">
+        <path d="M0 420 C6 330 10 250 30 170 L38 172 C24 252 22 332 22 420 Z"/>
+        <path d="M32 172 C-10 130 -70 128 -112 158 C-66 146 -22 152 30 180 Z"/>
+        <path d="M32 172 C0 110 -46 84 -98 84 C-50 96 -14 126 28 178 Z"/>
+        <path d="M34 172 C30 104 54 58 98 34 C64 72 50 118 40 178 Z"/>
+        <path d="M34 172 C76 120 128 110 172 132 C124 130 84 146 38 180 Z"/>
+        <path d="M34 174 C84 158 130 172 158 208 C122 184 84 178 36 182 Z"/>
+        <path d="M32 174 C-14 166 -56 186 -78 226 C-46 196 -10 186 30 182 Z"/>
+      </g>
+      <use href="#palm" transform="translate(1010 40) scale(1.25)"/>
+      <use href="#palm" transform="translate(1120 130) scale(.9) scale(-1 1) translate(-60 0)"/>
+      <use href="#palm" transform="translate(890 170) scale(.72)"/>
+    </g>
+  </svg>
+  <div class="veil"></div>
+</div>
+
+<div id="app">
+  <nav class="rail">
+    <div class="brand" title="Leonida Launcher"><img src="img/icon.png" alt=""></div>
+    <div id="nav"></div>
+    <div class="rail-end">
+      <select id="lang" aria-label="Language"></select>
+      <div id="version"></div>
+    </div>
+  </nav>
+  <main>
+    <header class="top">
+      <div id="crumb"></div>
+      <div class="top-right">
+        <button id="portpick" class="portpick" data-act="go" data-page="library"></button>
+        <span id="gamepill" class="pill"></span>
+      </div>
+    </header>
+    <div id="pages"></div>
+  </main>
+</div>
+<div id="taskbar" hidden><div class="task-text"><b id="task-title"></b><span id="task-detail"></span></div><div class="track"><i id="task-fill"></i></div></div>
+<div id="toasts"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
