@@ -246,6 +246,16 @@ sealed class GameConfig(PortInfo port, string dataDir, string store, Func<bool> 
         Save(new() { ["menu"] = (text, SetValue(text, "mfg_unlocker", on ? "1" : "0")) });
     }
 
+    // LarpCity's own output size ("default", 3440x1440...). While it is set, VI-Ultrawide leaves the picture to the port.
+    public string Resolution => GetValue(Read("settings"), "resolution") ?? "default";
+
+    public void SetResolution(string value)
+    {
+        if (!Regex.IsMatch(value, @"\A(default|auto|\d{3,5}x\d{3,5})\z")) throw new AppError("invalid_value", value);
+        string text = Read("settings");
+        if (text.Length > 0) Save(new() { ["settings"] = (text, SetValue(text, "resolution", value)) });
+    }
+
     public static string? GetValue(string text, string key) =>
         Regex.Matches(text, $@"(?m)^[ \t]*{Regex.Escape(key)}[ \t]*=[ \t]*([^;#\r\n]+)").LastOrDefault()?.Groups[1].Value.Trim();
 

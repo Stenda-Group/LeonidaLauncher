@@ -200,6 +200,14 @@ static class SelfTest
             Game.Plan(vodka, new PortPrefs { GameDir = game, Ultrawide = true }).Env["LARP_ULTRAWIDE"] == "1"
             && !Game.Plan(vodka, new PortPrefs { GameDir = game, Ultrawide = false }).Env.ContainsKey("LARP_ULTRAWIDE")
             && Game.WiderThan16By9(3440, 1440) && Game.WiderThan16By9(5120, 1440) && !Game.WiderThan16By9(2560, 1440) && !Game.WiderThan16By9(1920, 1200));
+        // VI-Ultrawide's DLL beside a program: put aside and given back, never deleted (the download is not tried here).
+        string dxgi = Catalog.UltrawideDll(vodka);
+        File.WriteAllText(dxgi, "mod");
+        Catalog.SetUltrawideDll(vodka, false, _ => { }, _ => { });
+        bool steppedAside = !File.Exists(dxgi) && File.ReadAllText(dxgi + ".off") == "mod";
+        Catalog.SetUltrawideDll(vodka, true, _ => { }, _ => { });
+        Check("VI-Ultrawide's DLL steps aside and comes back", steppedAside && File.ReadAllText(dxgi) == "mod" && !File.Exists(dxgi + ".off"));
+        File.Delete(dxgi);
         Check("VODKA is given the unlocker's path only when the option is on and the file is there",
             without && Game.Plan(vodka, wanted).Env["LARP_MFG_UNLOCKER"] == Path.Combine(bare, @"mfg\MFGUnlocker.dll")
             && !Game.Plan(vodka, new PortPrefs { GameDir = game }).Env.ContainsKey("LARP_MFG_UNLOCKER"));

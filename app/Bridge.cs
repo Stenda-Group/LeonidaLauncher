@@ -53,6 +53,7 @@ sealed class Bridge
             case "fg": SetFgBackend(m["backend"]?.GetValue<string>() ?? ""); lock (_lock) return State();
             case "runtimes": Runtimes(Target(m)); lock (_lock) return State();
             case "mfg": SetMfg(m["on"]?.GetValue<bool>() ?? false); lock (_lock) return State();
+            case "ultrawide": SetUltrawide(m["on"]?.GetValue<bool>() ?? false); lock (_lock) return State();
             case "extra": InstallExtra(m["id"]?.GetValue<string>() ?? ""); lock (_lock) return State();
             case "saves": return SavesState();
         }
@@ -90,7 +91,6 @@ sealed class Bridge
                         if (m["seriesS"] is { } s) prefs.SeriesS = s.GetValue<bool>();
                         if (m["intro"] is { } i) prefs.Intro = i.GetValue<bool>();
                         if (m["mods"] is { } mods) prefs.Mods = mods.GetValue<bool>();
-                        if (m["ultrawide"] is { } wide) prefs.Ultrawide = wide.GetValue<bool>();
                         if (m["profile"]?.GetValue<string>() is { } profile && Ports.Profiles(current).Contains(profile, StringComparer.OrdinalIgnoreCase)) prefs.Profile = profile;
                         if (m["streamBudget"]?.GetValue<string>() is { } budget && (budget == "default" || (int.TryParse(budget, out int mb) && mb is > 0 and <= 9_999_999))) prefs.StreamBudget = budget;
                     }
@@ -403,6 +403,31 @@ sealed class Bridge
         Log($"MFG Unlocker: {(on ? "on" : "off")}");
     }
 
+    // VODKA: its built-in switch, given at launch. The others: VI-Ultrawide's dxgi.dll beside the program; LarpCity
+    // must also leave the output size to it, so its own "resolution" goes to default and comes back when switched off.
+    // shortcut: the resolution of the data profile in use only; another profile keeps its own and the mod steps aside there.
+    void SetUltrawide(bool on)
+    {
+        var port = RequirePort();
+        if (Ports.GameRunning()) throw new AppError("game_running");
+        if (Game.ReadsUltrawide(port))
+        {
+            lock (_lock) { _s.For(port.Folder).Ultrawide = on; _s.Save(); }
+            return;
+        }
+        Job("runtimes", "VI-Ultrawide", progress => Catalog.SetUltrawideDll(port, on, progress, Log));
+        lock (_lock)
+        {
+            var prefs = _s.For(port.Folder);
+            var config = Config(port);
+            string now = config.Resolution;
+            if (on && now != "default") { prefs.ResolutionBefore = now; config.SetResolution("default"); }
+            if (!on && now == "default" && prefs.ResolutionBefore.Length > 0) { config.SetResolution(prefs.ResolutionBefore); prefs.ResolutionBefore = ""; }
+            _s.Save();
+        }
+        Log($"VI-Ultrawide: {(on ? "on" : "off")}");
+    }
+
     void InstallExtra(string id)
     {
         var port = RequirePort();
@@ -631,7 +656,7 @@ sealed class Bridge
                 gameDir, gameDirOk = Ports.GameDirValid(gameDir), profiles,
                 canSeriesS = !port.Script || switches.Contains("SeriesS"), canIntro = !port.Script || switches.Contains("Intro"),
                 seriesS = prefs.SeriesS, intro = prefs.Intro, profile = prefs.Profile, streamBudget = prefs.StreamBudget,
-                canUltrawide = Game.ReadsUltrawide(port), ultrawide = Game.Ultrawide(port, prefs),
+                ultrawide = Game.ReadsUltrawide(port) ? Game.Ultrawide(port, prefs) : File.Exists(Catalog.UltrawideDll(port)), ultrawideBuiltIn = Game.ReadsUltrawide(port),
                 mods = prefs.Mods, modCount = Mods.List(Ports.ModsDir(port)).Count(f => f.On),
                 updatable = Updatable(port), canRuntimes = Catalog.RuntimesMissing(port),
                 fgBackend = fg, canFg, streamline = Catalog.StreamlineInstalled(port),

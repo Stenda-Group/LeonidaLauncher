@@ -196,6 +196,8 @@ const T = {
   "err.bad_path": ["Chemin refusé : {0}", "Path refused: {0}", "Ruta rechazada: {0}", "Percorso rifiutato: {0}", "Путь отклонён: {0}"],
   "nav.mods": ["Mods", "Mods", "Mods", "Mod", "Моды"],
   "opt.ultrawide": ["Écran large (21:9)", "Ultrawide (21:9)", "Ultrapanorámico (21:9)", "Ultrawide (21:9)", "Сверхширокий (21:9)"],
+  "opt.ultrawideIn": ["Image, menus et HUD à la forme de l’écran (mode intégré à VODKA).", "Picture, menus and HUD in the screen’s shape (built into VODKA).", "Imagen, menús y HUD con la forma de la pantalla (integrado en VODKA).", "Immagine, menu e HUD nella forma dello schermo (integrato in VODKA).", "Картинка, меню и HUD по форме экрана (встроено в VODKA)."],
+  "opt.ultrawideMod": ["Menus et HUD à la forme de l’écran, par le mod VI-Ultrawide d’outcome (téléchargé depuis son GitHub). La résolution du portage passe sur « défaut ».", "Menus and HUD in the screen’s shape, through outcome’s VI-Ultrawide mod (downloaded from its GitHub). The port’s resolution goes to “default”.", "Menús y HUD con la forma de la pantalla, mediante el mod VI-Ultrawide de outcome (descargado de su GitHub). La resolución del port pasa a «default».", "Menu e HUD nella forma dello schermo, con la mod VI-Ultrawide di outcome (scaricata dal suo GitHub). La risoluzione del port passa a «default».", "Меню и HUD по форме экрана с модом VI-Ultrawide от outcome (скачивается с его GitHub). Разрешение порта становится «default»."],
   "opt.mods": ["Mods ({0})", "Mods ({0})", "Mods ({0})", "Mod ({0})", "Моды ({0})"],
   "size.gb": ["{0} Go", "{0} GB", "{0} GB", "{0} GB", "{0} ГБ"],
   "size.kb": ["{0} Ko", "{0} KB", "{0} KB", "{0} KB", "{0} КБ"],

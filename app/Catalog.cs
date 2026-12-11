@@ -284,6 +284,36 @@ static class Catalog
         }
     }
 
+    // ---------------------------------------------------------------- VI-Ultrawide (menus and HUD on a screen that is not 16:9)
+
+    // outcome's mod, one dxgi.dll beside the port's program (VODKA has it built in). Its repository names no licence,
+    // so it is never shipped: it comes from the author's latest release, at the user's request, with GitHub's SHA-256.
+    const string UltrawideRepo = "outcome/VI-Ultrawide";
+    public static string UltrawideDll(PortInfo port) => Path.Combine(Path.GetDirectoryName(port.Core)!, "dxgi.dll");
+
+    // Off: the DLL steps aside under another name, nothing is deleted. On: the one put aside comes back, whatever
+    // its version (it may be the user's own); only without it is the latest release downloaded.
+    public static void SetUltrawideDll(PortInfo port, bool on, Action<int> progress, Action<string> log)
+    {
+        string dll = UltrawideDll(port), aside = dll + ".off";
+        if (!on) { if (File.Exists(dll)) File.Move(dll, aside, overwrite: true); return; }
+        if (File.Exists(dll)) return;
+        if (File.Exists(aside)) { File.Move(aside, dll); return; }
+        var release = Api(UltrawideRepo + "/releases/latest");
+        string tag = release.GetProperty("tag_name").GetString() ?? "";
+        foreach (var asset in release.GetProperty("assets").EnumerateArray())
+            if (asset.GetProperty("name").GetString() == "dxgi.dll" && Asset(UltrawideRepo, tag, asset) is { } a)
+            {
+                string part = dll + ".part";
+                File.Delete(part);
+                try { Download(a.url, a.digest, a.size, part, progress, minutes: 5); File.Move(part, dll); }
+                finally { File.Delete(part); }
+                log($"VI-Ultrawide {tag} -> {dll}");
+                return;
+            }
+        throw new AppError("download", "VI-Ultrawide");
+    }
+
     // ---------------------------------------------------------------- NVIDIA Streamline (frame generation through Streamline)
 
     public static string StreamlineDir(PortInfo port) => Path.Combine(Path.GetDirectoryName(port.Core)!, "streamline");

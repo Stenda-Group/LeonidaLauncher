@@ -141,8 +141,8 @@ function homePage() {
         ${p.canSeriesS ? `<div class="opt"><label>${t('opt.console')}</label><div class="seg"><button class="${p.seriesS ? '' : 'on'}" data-act="console" data-v="x">Series X</button><button class="${p.seriesS ? 'on' : ''}" data-act="console" data-v="s">Series S</button></div></div>` : ''}
         ${p.profiles.length > 1 ? `<div class="opt"><label>${t('opt.profile')}</label><select class="field" data-pref="profile">${p.profiles.map(x => `<option value="${esc(x)}" ${x === p.profile ? 'selected' : ''}>${esc(profileName(x))}</option>`).join('')}</select></div>` : ''}
         ${p.canIntro ? `<div class="opt"><label>${t('opt.intro')}</label><div class="row" style="min-height:38px">${sw(p.intro, 'intro')}</div></div>` : ''}
-        ${p.canUltrawide ? `<div class="opt"><label>${t('opt.ultrawide')}</label><div class="row" style="min-height:38px">${sw(p.ultrawide, 'ultrawide')}</div></div>` : ''}
-        ${p.modCount || !p.mods ? `<div class="opt"><label>${t('opt.mods', p.modCount)}</label><div class="row" style="min-height:38px">${sw(p.mods, 'modsOn')}</div></div>` : ''}
+        <div class="opt" title="${t(p.ultrawideBuiltIn ? 'opt.ultrawideIn' : 'opt.ultrawideMod')}"><label>${t('opt.ultrawide')}</label><div class="row" style="min-height:38px">${sw(p.ultrawide, 'ultrawide')}</div></div>
+        <div class="opt"><label>${t('opt.mods', p.modCount)}</label><div class="row" style="min-height:38px">${sw(p.mods, 'modsOn')}</div></div>
         <div class="opt grow" style="min-width:240px"><label>${t('home.gamedir')}</label><div class="row"><span class="grow ellipsis ${p.gameDirOk ? '' : 'why'}" title="${esc(p.gameDir)}">${esc(p.gameDir || t('home.missing'))}</span><button class="btn small" data-act="gameDir">${t('home.choose')}</button></div></div>
       </div>
       <div class="stats">
@@ -483,7 +483,7 @@ const ACTIONS = {
   gameDir: () => act('gameDir', { title: t('home.gamedir') }),
   fg: d => act('fg', { backend: d.v }),
   modsOn: () => act('prefs', { mods: !S.port.mods }),
-  ultrawide: () => act('prefs', { ultrawide: !S.port.ultrawide }),
+  ultrawide: () => act('ultrawide', { on: !S.port.ultrawide }),
   modToggle: (d, el) => modsDo('modToggle', { name: d.name, on: !el.classList.contains('on') }),
   modAdd: () => modsDo('modAdd', { title: t('mods.add') }),
   modRemove: async d => { if (await ask({ title: t('rm.title', d.name), text: t('mods.rmText'), ok: t('rm.ok') })) modsDo('modRemove', { name: d.name }); },
