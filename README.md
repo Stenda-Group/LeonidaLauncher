@@ -20,7 +20,7 @@ It finds your ports, downloads and updates them, and puts every setting one clic
 
 | | |
 |---|---|
-| ▶️ **Play** | Starts LarpCity, VODKA or CNF with the port's own launch line: Series X or S preset, data profile, intro videos, game folder. |
+| ▶️ **Play** | Starts LarpCity, VODKA or CNF with the port's own launch line: Series X or S preset, data profile, intro videos, game folder, VODKA's ultrawide mode. |
 | 📦 **Ports** | Detects the ports on your PC, downloads the ones you miss from their GitHub releases and keeps them up to date, with a backup you can roll back to. Each card shows its own updates; a port you no longer want goes to the Recycle Bin. |
 | 🎯 **Advice** | Reads your graphics card and tells you which port, preset and frame generation suit it. |
 | ⚡ **Frame generation** | NGX or NVIDIA Streamline, plus MFG Unlocker and Intel XeSS as options, fetched for you. |

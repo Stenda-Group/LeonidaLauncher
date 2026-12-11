@@ -196,6 +196,10 @@ static class SelfTest
         File.WriteAllText(Path.Combine(bare, @"mfg\MFGUnlocker.dll"), "");
         Check("delete: the folder the game is in stays", Ports.RemovalBlocker(root, new[] { game }) == "holds_game" && Ports.RemovalBlocker(game, Array.Empty<string>()) == "holds_game");
         Check("without mods: a port without script is told so", Game.Plan(vodka, new PortPrefs { GameDir = game, Mods = false }).Env["LARP_NO_MODS"] == "1" && !Game.Plan(vodka, wanted).Env.ContainsKey("LARP_NO_MODS"));
+        Check("VODKA fills a wide screen: asked for, or by itself on a screen wider than 16:9",
+            Game.Plan(vodka, new PortPrefs { GameDir = game, Ultrawide = true }).Env["LARP_ULTRAWIDE"] == "1"
+            && !Game.Plan(vodka, new PortPrefs { GameDir = game, Ultrawide = false }).Env.ContainsKey("LARP_ULTRAWIDE")
+            && Game.WiderThan16By9(3440, 1440) && Game.WiderThan16By9(5120, 1440) && !Game.WiderThan16By9(2560, 1440) && !Game.WiderThan16By9(1920, 1200));
         Check("VODKA is given the unlocker's path only when the option is on and the file is there",
             without && Game.Plan(vodka, wanted).Env["LARP_MFG_UNLOCKER"] == Path.Combine(bare, @"mfg\MFGUnlocker.dll")
             && !Game.Plan(vodka, new PortPrefs { GameDir = game }).Env.ContainsKey("LARP_MFG_UNLOCKER"));

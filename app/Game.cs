@@ -37,10 +37,18 @@ static class Game
             if (Directory.Exists(Path.Combine(home, folder))) env[variable] = Path.Combine(home, folder);
         if (prefs.FgBackend == "streamline") env["LARP_FG_BACKEND"] = "streamline";
         if (!prefs.Mods) env["LARP_NO_MODS"] = "1";
+        if (Ultrawide(port, prefs)) env["LARP_ULTRAWIDE"] = "1";
         string unlocker = Path.Combine(home, "mfg", "MFGUnlocker.dll");
         if (prefs.MfgUnlocker && File.Exists(unlocker)) env["LARP_MFG_UNLOCKER"] = unlocker;
         return new LaunchPlan(port.Core, args, home, env, $"{Path.GetFileName(port.Core)} {args}");
     }
+
+    // VODKA draws 16:9 between black bars unless told to take the monitor's own shape (its built-in VI-Ultrawide);
+    // LarpCity does it by itself.
+    public static bool ReadsUltrawide(PortInfo port) => port.Kind == "VODKA";
+    public static bool WiderThan16By9(int width, int height) => width * 9 > height * 16 * 1.05;
+    public static bool Ultrawide(PortInfo port, PortPrefs prefs) =>
+        ReadsUltrawide(port) && (prefs.Ultrawide ?? (Screen.PrimaryScreen is { Bounds: var b } && WiderThan16By9(b.Width, b.Height)));
 
     static bool OtherProfile(PortInfo port, PortPrefs prefs) =>
         !prefs.Profile.Equals("data", StringComparison.OrdinalIgnoreCase) && Ports.Profiles(port).Contains(prefs.Profile, StringComparer.OrdinalIgnoreCase);

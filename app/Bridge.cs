@@ -90,6 +90,7 @@ sealed class Bridge
                         if (m["seriesS"] is { } s) prefs.SeriesS = s.GetValue<bool>();
                         if (m["intro"] is { } i) prefs.Intro = i.GetValue<bool>();
                         if (m["mods"] is { } mods) prefs.Mods = mods.GetValue<bool>();
+                        if (m["ultrawide"] is { } wide) prefs.Ultrawide = wide.GetValue<bool>();
                         if (m["profile"]?.GetValue<string>() is { } profile && Ports.Profiles(current).Contains(profile, StringComparer.OrdinalIgnoreCase)) prefs.Profile = profile;
                         if (m["streamBudget"]?.GetValue<string>() is { } budget && (budget == "default" || (int.TryParse(budget, out int mb) && mb is > 0 and <= 9_999_999))) prefs.StreamBudget = budget;
                     }
@@ -630,6 +631,7 @@ sealed class Bridge
                 gameDir, gameDirOk = Ports.GameDirValid(gameDir), profiles,
                 canSeriesS = !port.Script || switches.Contains("SeriesS"), canIntro = !port.Script || switches.Contains("Intro"),
                 seriesS = prefs.SeriesS, intro = prefs.Intro, profile = prefs.Profile, streamBudget = prefs.StreamBudget,
+                canUltrawide = Game.ReadsUltrawide(port), ultrawide = Game.Ultrawide(port, prefs),
                 mods = prefs.Mods, modCount = Mods.List(Ports.ModsDir(port)).Count(f => f.On),
                 updatable = Updatable(port), canRuntimes = Catalog.RuntimesMissing(port),
                 fgBackend = fg, canFg, streamline = Catalog.StreamlineInstalled(port),

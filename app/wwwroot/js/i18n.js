@@ -195,6 +195,7 @@ const T = {
   "err.not_found": ["Introuvable : {0}", "Not found: {0}", "No encontrado: {0}", "Non trovato: {0}", "Не найдено: {0}"],
   "err.bad_path": ["Chemin refusé : {0}", "Path refused: {0}", "Ruta rechazada: {0}", "Percorso rifiutato: {0}", "Путь отклонён: {0}"],
   "nav.mods": ["Mods", "Mods", "Mods", "Mod", "Моды"],
+  "opt.ultrawide": ["Écran large (21:9)", "Ultrawide (21:9)", "Ultrapanorámico (21:9)", "Ultrawide (21:9)", "Сверхширокий (21:9)"],
   "opt.mods": ["Mods ({0})", "Mods ({0})", "Mods ({0})", "Mod ({0})", "Моды ({0})"],
   "size.gb": ["{0} Go", "{0} GB", "{0} GB", "{0} GB", "{0} ГБ"],
   "size.kb": ["{0} Ko", "{0} KB", "{0} KB", "{0} KB", "{0} КБ"],

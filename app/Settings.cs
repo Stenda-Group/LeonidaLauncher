@@ -21,6 +21,7 @@ sealed class PortPrefs
     public string FgBackend { get; set; } = "ngx";
     public bool MfgUnlocker { get; set; }
     public bool Mods { get; set; } = true;        // the port loads its mods folder
+    public bool? Ultrawide { get; set; }          // VODKA fills a screen that is not 16:9; unset: on when the screen is wider
 }
 
 // The launcher's own settings, kept in %LOCALAPPDATA%\LeonidaLauncher\settings.json.
