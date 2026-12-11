@@ -355,6 +355,18 @@ static class SelfTest
         string stage = Path.Combine(root, "v-stage");
         Catalog.Extract(update, stage);
         Check("a VODKA package unpacks as a port", Ports.Inspect(stage) is { Kind: "VODKA" } && File.Exists(Path.Combine(stage, @"scripts\get-runtimes.ps1")));
+
+        // The script's own parameters, as VODKA 0.5.5 declares them, in a folder whose name needs quoting.
+        string spaced = Path.Combine(root, "it's v");
+        Directory.CreateDirectory(Path.Combine(spaced, "scripts"));
+        File.WriteAllText(Path.Combine(spaced, "vodka.exe"), "x");
+        File.WriteAllText(Path.Combine(spaced, @"scripts\get-runtimes.ps1"),
+            "param([ValidateSet('D3D12','DLSS','Streamline','FSR','SDL3')][string[]]$Components)\n" +
+            "if ($Components -contains 'Streamline') { exit 3 }\nSet-Content (Join-Path $PSScriptRoot 'got.txt') ($Components -join '+')\n");
+        var vodka = Ports.Inspect(spaced)!;
+        Catalog.GetRuntimes(vodka, "D3D12,DLSS,FSR,SDL3", _ => { });
+        Check("VODKA's script receives a list of components", File.ReadAllText(Path.Combine(spaced, @"scripts\got.txt")).Trim() == "D3D12+DLSS+FSR+SDL3");
+        Check("a failing script is reported with its exit code", Code(() => Catalog.GetRuntimes(vodka, "Streamline", _ => { })) == "runtimes");
     }
 
     // On copies of one real save: read, put aside, import, give back.

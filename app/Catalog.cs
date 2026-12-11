@@ -342,7 +342,8 @@ static class Catalog
     {
         if (!Regex.IsMatch(components, @"\A[A-Za-z0-9]+(,[A-Za-z0-9]+)*\z")) throw new AppError("bad_path", components);
         var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-            $"-NoProfile -ExecutionPolicy Bypass -File \"{RuntimeScript(port)}\" -Components {components}")
+            // -Command, not -File: -File hands "A,B" over as one word, which the script's list of components refuses.
+            $"-NoProfile -ExecutionPolicy Bypass -Command \"& '{RuntimeScript(port).Replace("'", "''")}' -Components {components}; exit $LASTEXITCODE\"")
         { WorkingDirectory = Path.GetDirectoryName(port.Core)!, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
         using var proc = Process.Start(info) ?? throw new AppError("runtimes");
         proc.OutputDataReceived += (_, e) => { if (!string.IsNullOrWhiteSpace(e.Data)) log(e.Data.TrimEnd()); };
