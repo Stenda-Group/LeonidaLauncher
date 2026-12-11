@@ -21,9 +21,11 @@ sealed class Bridge
     string? _task;
     string _taskDetail = "";
     int _taskPercent = -1;
-    string _update = "idle", _updateDetail = "";
-    string? _available;               // the newer version found for the selected port
-    public Func<string, string?> PickFolder = _ => null;
+    // What is known of each port's updates, by folder: status, its detail, the newer version found.
+    readonly Dictionary<string, (string Status, string Detail, string? Available)> _updates = new(StringComparer.OrdinalIgnoreCase);
+    public Func<string, string, string?> PickFolder = (_, _) => null;  // (folder to start in, the dialog's title)
+    public Func<string, bool> Recycle = _ => false;                    // a folder or a file to the Recycle Bin; false when given up
+    public Func<string, string[]?> PickFiles = _ => null;              // mods to add (.dll, .asi); the dialog's title
 
     static string LogFile => Path.Combine(AppSettings.AppFolder, "launcher.log");
 
@@ -43,12 +45,13 @@ sealed class Bridge
                     return State();
                 }
             case "catalog": return CatalogState();
-            case "install": Install(m["id"]?.GetValue<string>() ?? ""); lock (_lock) return State();
-            case "checkUpdate": Update(install: false); lock (_lock) return State();
-            case "installUpdate": Update(install: true); lock (_lock) return State();
-            case "rollback": Rollback(); lock (_lock) return State();
+            case "install": Install(m["id"]?.GetValue<string>() ?? "", Title(m)); lock (_lock) return State();
+            case "checkUpdate": CheckUpdates(m); lock (_lock) return State();
+            case "installUpdate": Update(install: true, Target(m)); lock (_lock) return State();
+            case "rollback": Rollback(Target(m)); lock (_lock) return State();
+            case "portInfo": return Summary(Target(m));
             case "fg": SetFgBackend(m["backend"]?.GetValue<string>() ?? ""); lock (_lock) return State();
-            case "runtimes": Runtimes(); lock (_lock) return State();
+            case "runtimes": Runtimes(Target(m)); lock (_lock) return State();
             case "mfg": SetMfg(m["on"]?.GetValue<bool>() ?? false); lock (_lock) return State();
             case "extra": InstallExtra(m["id"]?.GetValue<string>() ?? ""); lock (_lock) return State();
             case "saves": return SavesState();
@@ -64,7 +67,7 @@ sealed class Bridge
                     Select(Ports.Inspect(m["folder"]?.GetValue<string>() ?? "") ?? throw new AppError("not_a_port"));
                     return State();
                 case "addFolder":
-                    string? picked = PickFolder(_s.Folder);
+                    string? picked = PickFolder(_s.Folder, Title(m));
                     if (picked == null) return State();
                     // The user may pick the bin folder or a parent folder: look one level around.
                     var port = new[] { picked, Path.GetDirectoryName(picked) }.Concat(Subfolders(picked))
@@ -72,14 +75,21 @@ sealed class Bridge
                     if (!_s.ExtraFolders.Contains(port.Folder, StringComparer.OrdinalIgnoreCase)) _s.ExtraFolders.Add(port.Folder);
                     Select(port);
                     return State();
+                case "installFolder":
+                    if (PickFolder(_s.InstallFolder, Title(m)) is { } where) { _s.InstallFolder = where; _s.Save(); }
+                    return State();
+                case "removePort":
+                    Remove(m["folder"]?.GetValue<string>() ?? "");
+                    return State();
                 case "prefs":
                     if (m["language"]?.GetValue<string>() is { } language) _s.Language = language;
+                    if (m["autoUpdate"] is { } a) _s.AutoUpdate = a.GetValue<bool>();
                     if (Selected() is { } current)
                     {
                         var prefs = _s.For(current.Folder);
                         if (m["seriesS"] is { } s) prefs.SeriesS = s.GetValue<bool>();
                         if (m["intro"] is { } i) prefs.Intro = i.GetValue<bool>();
-                        if (m["autoUpdate"] is { } a) prefs.AutoUpdate = a.GetValue<bool>();
+                        if (m["mods"] is { } mods) prefs.Mods = mods.GetValue<bool>();
                         if (m["profile"]?.GetValue<string>() is { } profile && Ports.Profiles(current).Contains(profile, StringComparer.OrdinalIgnoreCase)) prefs.Profile = profile;
                         if (m["streamBudget"]?.GetValue<string>() is { } budget && (budget == "default" || (int.TryParse(budget, out int mb) && mb is > 0 and <= 9_999_999))) prefs.StreamBudget = budget;
                     }
@@ -87,7 +97,7 @@ sealed class Bridge
                     return State();
                 case "gameDir":
                     var target = RequirePort();
-                    string? dir = PickFolder(Ports.GameDir(target, _s.For(target.Folder)));
+                    string? dir = PickFolder(Ports.GameDir(target, _s.For(target.Folder)), Title(m));
                     if (dir == null) return State();
                     // The folder itself or, picked one level too high, the one sub-folder that holds the game.
                     dir = new[] { dir }.Concat(Subfolders(dir)).FirstOrDefault(Ports.GameDirValid) ?? throw new AppError("no_game", dir);
@@ -106,16 +116,33 @@ sealed class Bridge
                     Config().SaveOptions(changes);
                     Log($"settings saved: {string.Join(", ", changes.Select(c => $"{c.Key} = {c.Value}"))}");
                     return ConfigState();
-                case "saveControls":
-                    Config().SaveControls(m["previous"]?.GetValue<string>() ?? "", (m["text"]?.GetValue<string>() ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n"));
-                    Log("controls.ini saved");
+                case "saveBindings":
+                    string before = m["previous"]?.GetValue<string>() ?? "";
+                    var keys = (m["bindings"] as JsonObject ?? new JsonObject()).ToDictionary(b => b.Key,
+                        b => (b.Value as JsonArray ?? new JsonArray()).Select(k => k?.GetValue<string>() ?? "").ToArray());
+                    Config().SaveControls(before, GameConfig.SetBindings(before, keys));
+                    Log($"controls.ini saved: {string.Join("; ", keys.Select(k => $"{k.Key} = {string.Join(", ", k.Value)}"))}");
                     return ConfigState();
+                case "createControls":
+                    var owner = RequirePort();
+                    if (Running()) throw new AppError("game_running");
+                    string example = Path.Combine(owner.Folder, "controls.example.ini"), mine = Files.Guarded(owner.Folder, "controls.ini");
+                    if (!File.Exists(example)) throw new AppError("not_found", example);
+                    if (!File.Exists(mine)) File.Copy(example, mine);
+                    return ConfigState();
+                case "mods":
+                    return ModsState();
+                case "modToggle":
+                case "modRemove":
+                case "modAdd":
+                    ChangeMods(action, m);
+                    return ModsState();
                 case "saveToggle":
                 case "saveImport":
                     ChangeSaves(action, m);
                     return SavesState();
                 case "open":
-                    Open(m["what"]?.GetValue<string>() ?? "");
+                    Open(m["what"]?.GetValue<string>() ?? "", m["folder"]?.GetValue<string>());
                     return null;
                 default:
                     throw new AppError("unexpected", action);
@@ -128,13 +155,88 @@ sealed class Bridge
     PortInfo? Selected() => Ports.Inspect(_s.Folder);
     PortInfo RequirePort() => Selected() ?? throw new AppError("no_port");
 
+    // The port an action is about: the one whose folder it names, else the one in use.
+    PortInfo Target(JsonObject m) =>
+        m["folder"]?.GetValue<string>() is { Length: > 0 } folder ? Ports.Inspect(folder) ?? throw new AppError("not_a_port", folder) : RequirePort();
+
+    static string Title(JsonObject m) => m["title"]?.GetValue<string>() is { Length: > 0 } title ? title : "Leonida Launcher";
+
+    // The list keeps what a port was when it was found: read it again after an update changed it.
+    void Refresh(PortInfo port)
+    {
+        lock (_lock)
+        {
+            int at = _ports.FindIndex(p => p.Folder.Equals(port.Folder, StringComparison.OrdinalIgnoreCase));
+            if (at >= 0 && Ports.Inspect(port.Folder) is { } now) _ports[at] = now;
+        }
+    }
+
+    // What deleting a port would take away, for the question asked before it.
+    object Summary(PortInfo port)
+    {
+        long bytes = 0;
+        int files = 0;
+        var all = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
+        foreach (var file in new DirectoryInfo(port.Folder).EnumerateFiles("*", all)) { files++; bytes += file.Length; }
+        string root = port.Folder.TrimEnd('\\') + "\\";
+        int saves = Ports.Profiles(port).Select(profile => Ports.DataDir(port, profile))
+            .Where(data => data.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            .Sum(data => Ports.TitleDir(data) is { } title ? Saves.List(title).Count : 0);
+        return new { folder = port.Folder, kind = port.Kind, version = port.Version, files, bytes, saves };
+    }
+
+    bool Running() => Ports.GameRunning() || _game is { HasExited: false };
+
+    object ModsState()
+    {
+        var port = RequirePort();
+        string dir = Ports.ModsDir(port);
+        return new { folder = dir, on = _s.For(port.Folder).Mods, running = Running(), files = Mods.List(dir) };
+    }
+
+    void ChangeMods(string action, JsonObject m)
+    {
+        var port = RequirePort();
+        if (Running()) throw new AppError("game_running");
+        string dir = Ports.ModsDir(port), name = m["name"]?.GetValue<string>() ?? "";
+        switch (action)
+        {
+            case "modToggle": Mods.Toggle(dir, name, m["on"]?.GetValue<bool>() ?? true); break;
+            case "modRemove": Recycle(Mods.PathOf(dir, name)); break;
+            case "modAdd":
+                if (PickFiles(Title(m)) is not { } files) return;
+                Mods.Add(dir, files);
+                name = string.Join(", ", files.Select(Path.GetFileName));
+                break;
+        }
+        Log($"{action}: {name}");
+    }
+
+    // The port's folder goes to the Recycle Bin, with what the launcher kept about it (its backups).
+    void Remove(string folder)
+    {
+        var port = Ports.Inspect(folder) ?? throw new AppError("not_a_port", folder);
+        if (Running()) throw new AppError("game_running");
+        if (_task != null) throw new AppError("busy");
+        var games = _ports.Append(port).Select(p => Ports.GameDir(p, _s.For(p.Folder))).ToList();
+        if (Ports.RemovalBlocker(port.Folder, games) is { } why) throw new AppError(why, port.Folder);
+        string store = StoreOf(port);
+        if (!Recycle(port.Folder)) return;
+        if (Directory.Exists(store)) Recycle(store);
+        _s.ExtraFolders.RemoveAll(f => f.Equals(port.Folder, StringComparison.OrdinalIgnoreCase));
+        _s.Forget(port.Folder);
+        _updates.Remove(port.Folder);
+        _ports.RemoveAll(p => p.Folder.Equals(port.Folder, StringComparison.OrdinalIgnoreCase));
+        if (_s.Folder.Equals(port.Folder, StringComparison.OrdinalIgnoreCase)) _s.Folder = _ports.FirstOrDefault()?.Folder ?? "";
+        _s.Save();
+        Log($"port sent to the Recycle Bin: {port.Folder}");
+    }
+
     void Select(PortInfo port)
     {
         _s.Folder = port.Folder;
         _ports.RemoveAll(p => p.Folder.Equals(port.Folder, StringComparison.OrdinalIgnoreCase));
         _ports.Insert(0, port);
-        _update = "idle";
-        _available = null;
         // A port that takes the game folder from us (no script, no game-dir.txt) starts with the one another port uses.
         if (!port.Script && !Ports.GameDirValid(_s.For(port.Folder).GameDir)
             && _ports.Select(p => Ports.GameDir(p, _s.For(p.Folder))).FirstOrDefault(Ports.GameDirValid) is { } game)
@@ -167,9 +269,10 @@ sealed class Bridge
         {
             options = config.LoadOptions(),
             controls = config.PathOf("controls") is { } c && File.Exists(c) ? config.Read("controls") : null,
+            bindings = config.PathOf("controls") is { } k && File.Exists(k) ? GameConfig.Bindings(config.Read("controls")) : null,
             hasExample = File.Exists(Path.Combine(port.Folder, "controls.example.ini")),
             settingsFile = config.PathOf("settings"),
-            running = Ports.GameRunning(),
+            running = Running(),
         };
     }
 
@@ -219,12 +322,18 @@ sealed class Bridge
         { return new { offers = new List<Offer>(), error = (string?)ex.Message }; }
     }
 
-    void Install(string id)
+    void Install(string id, string title)
     {
         var offer = Catalog.Offers(_gpu).FirstOrDefault(o => o.Id == id) ?? throw new AppError("not_found", id);
-        string start = Selected() is { } current ? Path.GetDirectoryName(current.Folder) ?? "" : "";
-        string? parent = PickFolder(start);
-        if (parent == null) return;
+        // Ports go into one folder, asked the first time and kept (it is changed in the launcher's settings).
+        string parent;
+        lock (_lock) parent = _s.InstallFolder;
+        if (!Directory.Exists(parent))
+        {
+            string? picked = PickFolder(Selected() is { } current ? Path.GetDirectoryName(current.Folder) ?? "" : "", title);
+            if (picked == null) return;
+            lock (_lock) { _s.InstallFolder = parent = picked; _s.Save(); }
+        }
         if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(parent))!).AvailableFreeSpace < offer.Size * 4) throw new AppError("disk_full", parent);
         Job("install", $"{offer.Name} {offer.Tag}", progress =>
         {
@@ -251,9 +360,8 @@ sealed class Bridge
         });
     }
 
-    void Runtimes()
+    void Runtimes(PortInfo port)
     {
-        var port = RequirePort();
         if (!Catalog.HasRuntimeScript(port)) throw new AppError("unexpected", "runtimes");
         Job("runtimes", port.Kind, _ => Catalog.GetRuntimes(port, "D3D12,DLSS,FSR,SDL3", Log));
     }
@@ -328,87 +436,108 @@ sealed class Bridge
 
     static bool Updatable(PortInfo port) => port.Kind is "LarpCity" or "VODKA";
 
-    void SetUpdate(string status, string detail = "")
+    (string Status, string Detail, string? Available) UpdateOf(PortInfo port) =>
+        _updates.TryGetValue(port.Folder, out var u) ? u : ("idle", "", null);
+
+    void SetUpdate(PortInfo port, string status, string detail = "")
     {
-        lock (_lock) { _update = status; _updateDetail = detail; }
-        Log($"update: {status} {detail}".TrimEnd());
+        lock (_lock) _updates[port.Folder] = (status, detail, UpdateOf(port).Available);
+        Log($"update: {port.Kind} {status} {detail}".TrimEnd());
     }
 
-    void Found(string? tag) { lock (_lock) _available = tag; }
-
-    void Update(bool install)
+    void Found(PortInfo port, string? tag)
     {
-        var port = RequirePort();
+        lock (_lock) { var u = UpdateOf(port); _updates[port.Folder] = (u.Status, u.Detail, tag); }
+    }
+
+    // One port when the page names it, else every port that publishes updates; a port that fails says so on its card.
+    void CheckUpdates(JsonObject m)
+    {
+        if (m["folder"] != null) { Update(install: false, Target(m)); return; }
+        List<PortInfo> all;
+        lock (_lock) all = _ports.Where(Updatable).ToList();
+        foreach (var listed in all)
+        {
+            if (Ports.Inspect(listed.Folder) is not { } port) continue;
+            try { Update(install: false, port); }
+            catch (Exception ex) when (ex is not AppError { Code: "busy" }) { }
+        }
+    }
+
+    void Update(bool install, PortInfo port)
+    {
         if (!Updatable(port)) throw new AppError("update_unavailable");
         try
         {
             Job("update", $"{port.Kind} {port.Version}", progress =>
             {
-                SetUpdate("checking");
+                SetUpdate(port, "checking");
+                // Only the port in use updates itself: another one found on the PC may be a copy kept on purpose.
                 bool auto;
-                lock (_lock) auto = _s.For(port.Folder).AutoUpdate;
+                lock (_lock) auto = _s.AutoUpdate && port.Folder.Equals(_s.Folder, StringComparison.OrdinalIgnoreCase);
                 if (port.Kind == "VODKA")
                 {
                     var offer = Catalog.Vodka() ?? throw new AppError("feed", "VODKA");
-                    if (Catalog.ParseVersion(offer.Tag) <= Catalog.ParseVersion(port.Version)) { Found(null); SetUpdate("latest", port.Version); return; }
-                    Found(offer.Tag);
-                    SetUpdate("available", offer.Tag);
+                    if (Catalog.ParseVersion(offer.Tag) <= Catalog.ParseVersion(port.Version)) { Found(port, null); SetUpdate(port, "latest", port.Version); return; }
+                    Found(port, offer.Tag);
+                    SetUpdate(port, "available", offer.Tag);
                     // By itself (the automatic setting) only when nothing is being played; asked for, it says why it cannot.
                     if (!install && (!auto || Ports.GameRunning())) return;
                     if (Ports.GameRunning()) throw new AppError("game_running");
-                    SetUpdate("downloading", offer.Tag);
+                    SetUpdate(port, "downloading", offer.Tag);
                     Catalog.UpdateOver(port, offer, Path.Combine(StoreOf(port), "Backups"), progress);
-                    Found(null);
-                    SetUpdate("installed", offer.Tag);
+                    Found(port, null);
+                    SetUpdate(port, "installed", offer.Tag);
                     return;
                 }
                 var installer = Installer(port);
                 if (!Ports.GameRunning()) installer.Recover();
                 var current = installer.Current();
                 var latest = ReleaseFeed.LatestAsync(current.Variant).GetAwaiter().GetResult();
-                if (System.Version.Parse(latest.Tag[1..]) <= System.Version.Parse(current.Tag[1..])) { Found(null); SetUpdate("latest", current.Tag); return; }
+                if (System.Version.Parse(latest.Tag[1..]) <= System.Version.Parse(current.Tag[1..])) { Found(port, null); SetUpdate(port, "latest", current.Tag); return; }
                 bool held = installer.State().HeldTag == latest.Tag;  // the version the user went back from: never put back by itself
-                Found(latest.Tag);
-                SetUpdate(held ? "held" : "available", latest.Tag);
+                Found(port, latest.Tag);
+                SetUpdate(port, held ? "held" : "available", latest.Tag);
                 if (!install && (!auto || held || Ports.GameRunning())) return;
                 if (Ports.GameRunning()) throw new AppError("game_running");
-                SetUpdate("downloading", latest.Tag);
+                SetUpdate(port, "downloading", latest.Tag);
                 string stage = installer.CreateStage();
                 try
                 {
                     string zip = Path.Combine(stage, "update.zip");
                     Catalog.Download(latest.Archive.AbsoluteUri, latest.Digest, latest.Size, zip, progress);
-                    SetUpdate("installing", latest.Tag);
+                    SetUpdate(port, "installing", latest.Tag);
                     installer.Install(latest, zip, stage);
                 }
                 finally { try { installer.CleanStage(stage); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
-                Found(null);
-                SetUpdate("installed", latest.Tag);
+                Found(port, null);
+                SetUpdate(port, "installed", latest.Tag);
             });
+            Refresh(port);
         }
         catch (Exception ex) when (ex is not AppError { Code: "busy" })
         {
-            SetUpdate("failed", ex is AppError e ? e.Code + (e.Detail.Length > 0 ? ": " + e.Detail : "") : ex.Message);
+            SetUpdate(port, "failed", ex is AppError e ? e.Code + (e.Detail.Length > 0 ? ": " + e.Detail : "") : ex.Message);
             throw;
         }
     }
 
-    void Rollback()
+    void Rollback(PortInfo port)
     {
-        var port = RequirePort();
         if (port.Kind != "LarpCity") throw new AppError("update_unavailable");
         try
         {
             Job("update", $"{port.Kind} {port.Version}", _ =>
             {
                 string tag = Installer(port).Rollback();
-                Found(null);
-                SetUpdate("rolledback", tag);
+                Found(port, null);
+                SetUpdate(port, "rolledback", tag);
             });
+            Refresh(port);
         }
         catch (Exception ex) when (ex is not AppError { Code: "busy" })
         {
-            SetUpdate("failed", ex is AppError e ? e.Code + (e.Detail.Length > 0 ? ": " + e.Detail : "") : ex.Message);
+            SetUpdate(port, "failed", ex is AppError e ? e.Code + (e.Detail.Length > 0 ? ": " + e.Detail : "") : ex.Message);
             throw;
         }
     }
@@ -438,7 +567,7 @@ sealed class Bridge
         string title = Ports.TitleDir(Ports.DataDir(port, profile)) ?? throw new AppError("no_title_dir");
         if (action == "saveImport")
         {
-            string? source = PickFolder(port.Folder);
+            string? source = PickFolder(port.Folder, Title(m));
             if (source == null) return;
             Log($"saves imported into {profile}: {Saves.Import(title, source)} ({source})");
             return;
@@ -478,7 +607,8 @@ sealed class Bridge
                 folder = port.Folder, kind = port.Kind, version = port.Version, script = port.Script, core = Path.GetFileName(port.Core),
                 gameDir, gameDirOk = Ports.GameDirValid(gameDir), profiles,
                 canSeriesS = !port.Script || switches.Contains("SeriesS"), canIntro = !port.Script || switches.Contains("Intro"),
-                seriesS = prefs.SeriesS, intro = prefs.Intro, profile = prefs.Profile, streamBudget = prefs.StreamBudget, autoUpdate = prefs.AutoUpdate,
+                seriesS = prefs.SeriesS, intro = prefs.Intro, profile = prefs.Profile, streamBudget = prefs.StreamBudget,
+                mods = prefs.Mods, modCount = Mods.List(Ports.ModsDir(port)).Count(f => f.On),
                 updatable = Updatable(port), canRuntimes = Catalog.HasRuntimeScript(port),
                 fgBackend = fg, canFg, streamline = Catalog.StreamlineInstalled(port),
                 // builtIn: LarpCity unlocks RTX 40/50 itself, with no file.
@@ -488,24 +618,19 @@ sealed class Bridge
                 frameGeneration = GameConfig.GetValue(settings, "frame_generation") ?? "",
                 line = Game.Plan(port, prefs).Display,
             };
-            if (Updatable(port))
-            {
-                bool canRollback = false, recovery = false;
-                if (port.Kind == "LarpCity")
-                {
-                    var installer = Installer(port);
-                    recovery = installer.RecoveryPending;
-                    try { canRollback = installer.State().LastBackup != null; } catch (Exception ex) when (ex is IOException or JsonException or AppError) { }
-                }
-                update = new { status = _update, detail = _updateDetail, available = _available, canRollback, recovery };
-            }
+            update = UpdateState(port);
         }
         string[] log;
         lock (_log) log = _log.TakeLast(200).ToArray();
         return new
         {
-            version = Version, language = _s.Language, scanned = _scanned, running = Ports.GameRunning(),
-            ports = _ports.Select(p => new { folder = p.Folder, kind = p.Kind, version = p.Version, script = p.Script }),
+            version = Version, language = _s.Language, scanned = _scanned, running = Running(),
+            autoUpdate = _s.AutoUpdate, installFolder = _s.InstallFolder,
+            ports = _ports.Select(p => new
+            {
+                folder = p.Folder, kind = p.Kind, version = p.Version, script = p.Script,
+                canRuntimes = Catalog.HasRuntimeScript(p), update = UpdateState(p),
+            }),
             port = selected, update, log,
             task = _task == null ? null : new { kind = _task, detail = _taskDetail, percent = _taskPercent },
             gpu = new { name = _gpu.Name, vendor = _gpu.Vendor, vramMb = _gpu.VramMb, series = _gpu.Series, rtx = _gpu.Rtx },
@@ -513,9 +638,24 @@ sealed class Bridge
         };
     }
 
-    void Open(string what)
+    // What the page shows of a port's updates; null for a port that publishes none.
+    object? UpdateState(PortInfo port)
     {
-        var port = Selected();
+        if (!Updatable(port)) return null;
+        bool canRollback = false, recovery = false;
+        if (port.Kind == "LarpCity")
+        {
+            var installer = Installer(port);
+            recovery = installer.RecoveryPending;
+            try { canRollback = installer.State().LastBackup != null; } catch (Exception ex) when (ex is IOException or JsonException or AppError) { }
+        }
+        var u = UpdateOf(port);
+        return new { status = u.Status, detail = u.Detail, available = u.Available, canRollback, recovery };
+    }
+
+    void Open(string what, string? folder = null)
+    {
+        var port = string.IsNullOrEmpty(folder) ? Selected() : Ports.Inspect(folder);
         string? item = what switch
         {
             "releases" => port?.Kind == "VODKA" ? "https://github.com/skuza-oss/vodka/releases" : ReleaseFeed.ReleasesPage,
@@ -525,6 +665,8 @@ sealed class Bridge
             "data" => Ports.DataDir(port, _s.For(port.Folder).Profile),
             "gamelog" => File.Exists(Path.Combine(port.Folder, @"logs\play.log")) ? Path.Combine(port.Folder, @"logs\play.log") : port.Folder,
             "example" => Path.Combine(port.Folder, "controls.example.ini"),
+            "controls" => Path.Combine(port.Folder, "controls.ini"),
+            "mods" => Directory.CreateDirectory(Ports.ModsDir(port)).FullName,
             "backups" => Directory.CreateDirectory(Path.Combine(StoreOf(port), "Backups")).FullName,
             _ => null,
         };

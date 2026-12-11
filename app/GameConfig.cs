@@ -10,6 +10,9 @@ sealed record GameOption(string File, string Key, string Label, string Descripti
 
 sealed record OptionChange(string File, string Key, string Original, string Value);
 
+// One action of controls.ini and the keys that do it.
+sealed record Binding(string Action, string[] Keys);
+
 // Reads and writes the settings files of one port, for one data folder. Nothing is invented: the options of
 // settings.ini are the ones the file documents itself (a comment, a "; Values:" line, then key = value).
 sealed class GameConfig(PortInfo port, string dataDir, string store, Func<bool> playing)
@@ -139,6 +142,37 @@ sealed class GameConfig(PortInfo port, string dataDir, string store, Func<bool> 
             updates[group.Key] = (original, updated);
         }
         Save(updates);
+    }
+
+    // The lines of controls.ini that are settings, not keys.
+    // shortcut: a setting the port adds later shows as an action until it is named here.
+    static readonly HashSet<string> NotKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "profile", "sensitivity", "invert_y", "wheel_invert", "vehicle_auto_center", "keyboard_driving", "walk_scale",
+        "lmb_melee", "ads_sensitivity", "stick_drag_range", "flight_mouse",
+    };
+
+    // Every "action = KEY, KEY" line, in the file's order; "none" is no key.
+    public static List<Binding> Bindings(string text) =>
+        text.Split('\n').Select(l => Assignment.Match(l.TrimEnd('\r'))).Where(m => m.Success && !NotKeys.Contains(m.Groups["key"].Value))
+            .Select(m => new Binding(m.Groups["key"].Value, m.Groups["value"].Value.Split(',').Select(k => k.Trim().ToUpperInvariant())
+                .Where(k => k.Length > 0 && k != "NONE").ToArray())).ToList();
+
+    // The same text with new keys for some actions: only the value of their lines changes, comments and order stay.
+    public static string SetBindings(string text, IReadOnlyDictionary<string, string[]> changes)
+    {
+        foreach (var keys in changes.Values)
+            if (keys.Any(k => !Regex.IsMatch(k, @"\A[A-Z0-9]{1,16}\z"))) throw new AppError("invalid_value", string.Join(", ", keys));
+        var lines = text.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            string line = lines[i].TrimEnd('\r');
+            var m = Assignment.Match(line);
+            if (!m.Success || NotKeys.Contains(m.Groups["key"].Value) || !changes.TryGetValue(m.Groups["key"].Value, out var keys)) continue;
+            var value = m.Groups["value"];
+            lines[i] = line[..value.Index] + (keys.Length > 0 ? string.Join(", ", keys.Distinct()) : "none") + line[(value.Index + value.Length)..] + (lines[i].EndsWith('\r') ? "\r" : "");
+        }
+        return string.Join('\n', lines);
     }
 
     public void SaveControls(string previous, string text)

@@ -17,8 +17,12 @@ const ICON = {
   check: svg('<path d="M5 12.500l4.500 4.500L19 7"/>'),
   chip: svg('<rect x="6.500" y="6.500" width="11" height="11" rx="2"/><path d="M9.500 3v3.500M14.500 3v3.500M9.500 17.500V21M14.500 17.500V21M3 9.500h3.500M3 14.500h3.500M17.500 9.500H21M17.500 14.500H21"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  trash: svg('<path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10 10.500v6M14 10.500v6"/>'),
+  box: svg('<path d="M3.500 8l8.500-4.500L20.500 8v8L12 20.500 3.500 16zM3.500 8l8.500 4.500L20.500 8M12 12.500v8"/>'),
+  link: svg('<path d="M13.500 5h5.500v5.500M19 5l-8.500 8.500M10 6.500H6a1.500 1.500 0 0 0-1.500 1.500v10A1.500 1.500 0 0 0 6 19.500h10a1.500 1.500 0 0 0 1.500-1.500v-4"/>'),
+  mods: svg('<path d="M9 4.500h3a2 2 0 1 1 4 0h3.500V9a2 2 0 1 0 0 4v6.500H15a2 2 0 1 0-4 0H4.500V14a2 2 0 1 0 0-4V4.500z"/>'),
 };
-const PAGES = ['home', 'library', 'settings', 'saves', 'controls'];
+const PAGES = ['home', 'library', 'settings', 'saves', 'controls', 'mods'];
 
 // ---------- Bridge to the app (WebView2): { rid, action, ... } out, { rid, ok, data | code, detail } back ----------
 const view = window.chrome?.webview;
@@ -26,6 +30,7 @@ const waiting = new Map();
 let nextId = 1;
 view?.addEventListener('message', e => {
   const m = e.data, w = waiting.get(m?.rid);
+  if (m?.event === 'window') document.body.classList.toggle('maxed', m.maximized);
   if (!w) return;
   waiting.delete(m.rid);
   m.ok ? w.resolve(m.data) : w.reject(m);
@@ -46,6 +51,7 @@ let cfg = null;             // the selected port's settings and controls
 let pending = new Map();    // "file|key" -> new value, not saved yet
 let filter = '';
 let saves = null;
+let mods = null;            // the selected port's mods folder
 let signature = '';
 
 function toast(text, kind = '') {
@@ -65,15 +71,31 @@ async function act(action, params = {}, done = '') {
     const r = await call(action, params);
     if (r && 'ports' in r) S = r;
     if (done) toast(done, 'ok');
-    render();
+    render(false);
     return r;
   } catch (e) {
     toast(errorText(e), 'bad');
     try { S = await call('state'); } catch { }
-    render();
+    render(false);
     return null;
   }
 }
+
+// A question in the middle of the window; answers true or false.
+function ask({ title, text, ok }) {
+  return new Promise(resolve => {
+    const el = document.createElement('div');
+    el.className = 'modal';
+    el.innerHTML = `<div class="box"><h3>${esc(title)}</h3><p>${text}</p><div class="row"><span class="grow"></span><button class="btn" data-x="">${t('set.cancel')}</button><button class="btn danger" data-x="1">${esc(ok)}</button></div></div>`;
+    const done = yes => { el.remove(); document.removeEventListener('keydown', key, true); resolve(yes); };
+    const key = e => { if (e.key === 'Escape') { e.preventDefault(); done(false); } };
+    el.addEventListener('click', e => { const b = e.target.closest('[data-x]'); if (b) done(!!b.dataset.x); else if (e.target === el) done(false); });
+    document.addEventListener('keydown', key, true);
+    document.body.append(el);
+    el.querySelector('.danger').focus();
+  });
+}
+const fmtSize = b => b >= 1073741824 ? t('size.gb', (b / 1073741824).toLocaleString(language(), { maximumFractionDigits: 1 })) : b >= 1048576 ? t('lib.size', Math.round(b / 1048576)) : t('size.kb', Math.max(1, Math.round(b / 1024)));
 
 // ---------- Small pieces ----------
 const kindClass = k => ({ VODKA: 'vodka', CNF: 'cnf', larp: 'larp' }[k] || '');
@@ -119,6 +141,7 @@ function homePage() {
         ${p.canSeriesS ? `<div class="opt"><label>${t('opt.console')}</label><div class="seg"><button class="${p.seriesS ? '' : 'on'}" data-act="console" data-v="x">Series X</button><button class="${p.seriesS ? 'on' : ''}" data-act="console" data-v="s">Series S</button></div></div>` : ''}
         ${p.profiles.length > 1 ? `<div class="opt"><label>${t('opt.profile')}</label><select class="field" data-pref="profile">${p.profiles.map(x => `<option value="${esc(x)}" ${x === p.profile ? 'selected' : ''}>${esc(profileName(x))}</option>`).join('')}</select></div>` : ''}
         ${p.canIntro ? `<div class="opt"><label>${t('opt.intro')}</label><div class="row" style="min-height:38px">${sw(p.intro, 'intro')}</div></div>` : ''}
+        ${p.modCount || !p.mods ? `<div class="opt"><label>${t('opt.mods', p.modCount)}</label><div class="row" style="min-height:38px">${sw(p.mods, 'modsOn')}</div></div>` : ''}
         <div class="opt grow" style="min-width:240px"><label>${t('home.gamedir')}</label><div class="row"><span class="grow ellipsis ${p.gameDirOk ? '' : 'why'}" title="${esc(p.gameDir)}">${esc(p.gameDir || t('home.missing'))}</span><button class="btn small" data-act="gameDir">${t('home.choose')}</button></div></div>
       </div>
       <div class="stats">
@@ -166,13 +189,14 @@ function extrasHtml(p, off) {
 }
 
 function offerCard(o, big) {
-  const have = S.ports.some(p => p.kind.toLowerCase() === o.name.toLowerCase() && p.version.replace(/^v/, '') === o.tag.replace(/^v/, '').replace(/-(amd|arc)$/, ''));
+  const have = S.ports.some(p => p.kind.toLowerCase() === o.name.toLowerCase());
   const variant = o.id === 'larpcity' ? { nvidia: 'NVIDIA', amd: 'AMD Radeon', arc: 'Intel Arc' }[o.variant] : 'NVIDIA RTX';
   return `<div class="card portcard offer lift ${o.supported ? '' : 'off'}">${o.recommended ? '<div class="glow"></div>' : ''}
     <div class="name"><span class="kind ${kindClass(o.name)}">${o.id === 'larpcity' ? 'LC' : 'VO'}</span>${esc(o.name)} <span class="muted" style="font-size:14px;font-weight:600">${esc(o.tag)}</span></div>
-    <div class="row">${o.recommended ? `<span class="tag gold">${ICON.star}${t('lib.recommended')}</span>` : ''}<span class="tag">${esc(variant)}</span><span class="tag ${o.prerelease ? 'warn' : 'ok'}">${t(o.prerelease ? 'lib.prerelease' : 'lib.stable')}</span><span class="tag">${t('lib.size', Math.round(o.size / 1048576))}</span>${have ? `<span class="tag cyan">${t('lib.installedTag')}</span>` : ''}</div>
+    <div class="row">${o.recommended ? `<span class="tag gold">${ICON.star}${t('lib.recommended')}</span>` : ''}<span class="tag">${esc(variant)}</span><span class="tag ${o.prerelease ? 'warn' : 'ok'}">${t(o.prerelease ? 'lib.prerelease' : 'lib.stable')}</span><span class="tag">${t('lib.size', Math.round(o.size / 1048576))}</span></div>
     <div class="muted small">${t('lib.d.' + o.id)}</div>
-    <div class="row">${o.supported ? `<button class="btn ${o.recommended || big ? 'primary' : ''}" data-act="install" data-id="${o.id}" ${S.task ? 'disabled' : ''}>${ICON.down}${big ? t('welcome.install', esc(o.name + ' ' + o.tag)) : t('lib.install')}</button>` : `<span class="tag bad">${t('lib.unsupported')}</span>`}</div>
+    <div class="row">${!o.supported ? `<span class="tag bad">${t('lib.unsupported')}</span>` : have ? `<button class="btn" disabled>${ICON.check}${t('lib.installedTag')}</button>`
+      : `<button class="btn ${o.recommended || big ? 'primary' : ''}" data-act="install" data-id="${o.id}" ${S.task ? 'disabled' : ''}>${ICON.down}${big ? t('welcome.install', esc(o.name + ' ' + o.tag)) : t('lib.install')}</button>`}</div>
   </div>`;
 }
 
@@ -189,28 +213,36 @@ function welcomePage() {
     </div></div>`;
 }
 
-function libraryPage() {
-  const sel = S.port?.folder, u = S.update, p = S.port;
-  const ports = S.ports.length ? `<div class="cards rise">${S.ports.map(x => `<div class="card portcard lift ${x.folder === sel ? 'sel' : ''}">
-      <div class="name">${kindBadge(x)}${esc(x.kind)} <span class="muted" style="font-size:14px;font-weight:600">${esc(x.version)}</span><span class="grow"></span>${x.folder === sel ? `<span class="tag ok">${ICON.check}${t('lib.selected')}</span>` : ''}</div>
+// A failed update says "code: detail": shown in the user's language when the code is a known one.
+const failText = d => { const [code, ...rest] = d.split(': '); return has('err.' + code) ? t('err.' + code, rest.join(': ')) : t('upd.s.failed', d); };
+
+// One installed port: what it is, where, its updates and what can be done with it.
+function portCard(x) {
+  const sel = x.folder === S.port?.folder, u = x.update, busy = !!S.task, f = `data-folder="${esc(x.folder)}"`;
+  const tone = u?.status === 'failed' ? 'bad' : u?.available ? 'gold' : '';
+  const icon = (act, ic, label, extra = '', off = false) => `<button class="btn small icon" data-act="${act}" ${f} ${extra} title="${label}" aria-label="${label}" ${off ? 'disabled' : ''}>${ic}</button>`;
+  return `<div class="card portcard lift ${sel ? 'sel' : ''}">
+      <div class="name">${kindBadge(x)}${esc(x.kind)} <span class="muted" style="font-size:14px;font-weight:600">${esc(x.version)}</span><span class="grow"></span>${sel ? `<span class="tag ok">${ICON.check}${t('lib.selected')}</span>` : ''}</div>
       <div class="path ellipsis" title="${esc(x.folder)}">${esc(x.folder)}</div>
-      <div class="row">${x.folder === sel ? `<button class="btn small" data-act="open" data-what="folder">${ICON.folder}${t('lib.folder')}</button>` : `<button class="btn small primary" data-act="select" data-folder="${esc(x.folder)}">${t('lib.select')}</button>`}</div>
-    </div>`).join('')}</div>` : `<div class="note">${scanning ? t('scan.title') : t('lib.none')}</div>`;
-  let update = '';
-  if (p) {
-    const status = u ? t('upd.s.' + u.status, esc(u.detail)) : t('upd.none');
-    update = `<h2>${t('upd.title')} <small>${esc(p.kind + ' ' + p.version)}</small></h2><div class="card updcard">
-      <div class="row"><span class="grow" style="font-weight:600;${u?.status === 'failed' ? 'color:var(--bad)' : ''}">${status}</span>
-        ${u ? `<span class="muted small">${t('upd.auto')}</span>${sw(p.autoUpdate, 'autoUpdate')}` : ''}</div>
-      <div class="row">${u ? `<button class="btn" data-act="checkUpdate" ${S.task ? 'disabled' : ''}>${ICON.refresh}${t('upd.check')}</button>` : ''}
-        ${u?.available ? `<button class="btn primary" data-act="installUpdate" ${S.task || S.running ? 'disabled' : ''}>${ICON.down}${t('upd.install', esc(u.available))}</button>` : ''}
-        ${u?.canRollback ? `<button class="btn" data-act="rollback" ${S.task || S.running ? 'disabled' : ''}>${t('upd.rollback')}</button>` : ''}
-        ${p.canRuntimes ? `<button class="btn" data-act="runtimes" ${S.task ? 'disabled' : ''}>${ICON.down}${t('upd.runtimes')}</button>` : ''}
+      <div class="upd ${tone}">${!u ? t('upd.none') : u.status === 'failed' ? esc(failText(u.detail)) : t('upd.s.' + u.status, esc(u.detail))}</div>
+      <div class="row">
+        ${sel ? '' : `<button class="btn small primary" data-act="select" ${f}>${t('lib.select')}</button>`}
+        ${u?.available ? `<button class="btn small ${sel ? 'primary' : ''}" data-act="installUpdate" ${f} ${busy || S.running ? 'disabled' : ''}>${ICON.down}${t('upd.install', esc(u.available))}</button>` : ''}
+        ${u?.canRollback ? `<button class="btn small" data-act="rollback" ${f} ${busy || S.running ? 'disabled' : ''}>${t('upd.rollback')}</button>` : ''}
+        ${x.canRuntimes ? `<button class="btn small" data-act="runtimes" ${f} ${busy ? 'disabled' : ''}>${ICON.down}${t('upd.runtimes')}</button>` : ''}
         <span class="grow"></span>
-        ${u ? `<button class="btn ghost small" data-act="open" data-what="releases">${t('upd.releases')}</button>` : ''}<button class="btn ghost small" data-act="open" data-what="backups">${t('upd.backups')}</button></div></div>`;
-  }
+        ${u ? icon('checkUpdate', ICON.refresh, t('upd.check'), '', busy) : ''}
+        ${icon('open', ICON.folder, t('lib.folder'), 'data-what="folder"')}
+        ${icon('open', ICON.box, t('upd.backups'), 'data-what="backups"')}
+        ${u ? icon('open', ICON.link, t('upd.releases'), 'data-what="releases"') : ''}
+        ${icon('removePort', ICON.trash, t('lib.remove'), '', busy || S.running)}
+      </div></div>`;
+}
+
+function libraryPage() {
+  const ports = S.ports.length ? `<div class="cards rise">${S.ports.map(portCard).join('')}</div>` : `<div class="note">${scanning ? t('scan.title') : t('lib.none')}</div>`;
   return `<h2 style="margin-top:6px">${t('lib.installed')}<span class="grow"></span><button class="btn small" data-act="scan" ${scanning ? 'disabled' : ''}>${ICON.refresh}${t('lib.rescan')}</button><button class="btn small" data-act="addFolder">${ICON.plus}${t('lib.add')}</button></h2>
-    ${ports}${update}
+    ${ports}
     <h2>${t('lib.available')} <small>${t('lib.availableD')}</small></h2>${offersHtml(false)}
     <div class="note" style="margin-top:14px">${t('lib.cnf')}</div>`;
 }
@@ -234,11 +266,18 @@ function settingRows() {
   }).join('');
 }
 
+// What belongs to the launcher itself, shown with or without a port.
+const launcherRows = () => `<h2>${t('set.launcher')}</h2><div class="card group">
+    <div class="set"><div><div class="t">${t('set.auto')}</div><div class="d">${t('set.autoD')}</div></div>${sw(S.autoUpdate, 'autoUpdate')}</div>
+    <div class="set"><div style="min-width:0"><div class="t">${t('set.installFolder')}</div><div class="d ellipsis" title="${esc(S.installFolder)}">${esc(S.installFolder || t('set.installAsk'))}</div></div><button class="btn small" data-act="installFolder">${ICON.folder}${t('home.choose')}</button></div>
+  </div>`;
+
 function settingsPage() {
-  if (!S.port) return `<div class="note">${t('err.no_port')}</div>`;
-  if (!cfg) return `<div class="note">…</div>`;
+  if (!S.port) return launcherRows() + `<div class="note">${t('err.no_port')}</div>`;
+  if (!cfg) return launcherRows() + `<div class="note">…</div>`;
   const bar = pending.size ? `<div class="applybar"><b class="grow">${t('set.changes', pending.size)}</b>${S.running ? `<span class="why">${t('set.running')}</span>` : ''}<button class="btn" data-act="cancelSettings">${t('set.cancel')}</button><button class="btn primary" data-act="applySettings" ${S.running ? 'disabled' : ''}>${ICON.check}${t('set.apply')}</button></div>` : '';
   return `<div class="toolbar"><input class="field grow" id="search" placeholder="${t('set.search')}" value="${esc(filter)}"><button class="btn" data-act="reloadSettings">${ICON.refresh}${t('set.reload')}</button><button class="btn" data-act="open" data-what="data">${ICON.folder}${t('set.file')}</button></div>
+    ${launcherRows()}
     <div class="muted small">${t('set.english')}</div>${S.port.script ? '' : `<h2>${t('sec.launch')}</h2><div class="card group"><div class="set"><div><div class="t">${t('o.stream_budget')}<span class="key mono">--stream-budget</span></div><div class="n">default, 2000, 3000…</div></div><input class="field" data-pref="streamBudget" value="${esc(S.port.streamBudget)}"></div></div>`}
     <div id="setlist">${cfg.options.length ? settingRows() : `<div class="note" style="margin-top:14px">${t('set.none')}</div>`}</div>${bar}`;
 }
@@ -266,19 +305,96 @@ function savesPage() {
       ${!pr.folder ? `<div class="note">${t('sav.nodata')}</div>` : pr.saves.length ? `<div class="savegrid rise">${pr.saves.map(s => card(pr.name, s)).join('')}</div>` : `<div class="note">${t('sav.empty')}</div>`}`).join('')}`;
 }
 
+// ---------- Keys ----------
+// The actions of controls.ini, in the order they are shown; an action the list does not know goes last.
+const KEYGROUPS = {
+  foot: ['move_up', 'move_down', 'move_left', 'move_right', 'walk', 'sprint', 'jump', 'crouch', 'cover', 'interact', 'enter_vehicle'],
+  combat: ['aim_key', 'shoot_key', 'reload', 'weapon_wheel', 'focus', 'look_behind'],
+  vehicle: ['handbrake', 'horn', 'radio_wheel', 'headlights'],
+  menus: ['confirm', 'cancel', 'view', 'menu', 'pause', 'map', 'dpad_up', 'dpad_down', 'dpad_left', 'dpad_right', 'right_stick_mouse', 'left_stick_drag', 'right_stick_drag'],
+  flight: [],
+  other: [],
+};
+const groupOf = a => a.startsWith('flight_') ? 'flight' : Object.keys(KEYGROUPS).find(g => KEYGROUPS[g].includes(a)) || 'other';
+const actionName = a => has('k.' + a) ? t('k.' + a) : a.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+const KEYCAPS = { UP: '↑', DOWN: '↓', LEFT: '←', RIGHT: '→', NUMADD: 'Num +', NUMSUBTRACT: 'Num −', NUMMULTIPLY: 'Num ×', NUMDIVIDE: 'Num ÷', NUMDECIMAL: 'Num .' };
+const keyCap = k => KEYCAPS[k] || k.replace(/^MOUSE(\d)$/, 'Mouse $1').replace(/^NUM(\d)$/, 'Num $1');
+
+// The port's name for a pressed key. Letters follow the keyboard's layout, as the port's names do (Z goes forward on
+// an AZERTY keyboard).
+// shortcut: punctuation keys are not offered, their names depend on the layout; a line of the file that has one is kept.
+const KEYCODES = {
+  Space: 'SPACE', Enter: 'ENTER', NumpadEnter: 'ENTER', Tab: 'TAB', Escape: 'ESC', Backspace: 'BACKSPACE', CapsLock: 'CAPSLOCK',
+  ShiftLeft: 'SHIFT', ShiftRight: 'SHIFT', ControlLeft: 'CTRL', ControlRight: 'CTRL', AltLeft: 'ALT', AltRight: 'ALT',
+  ArrowUp: 'UP', ArrowDown: 'DOWN', ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', Home: 'HOME', End: 'END', Insert: 'INSERT', Delete: 'DELETE',
+  PageUp: 'PGUP', PageDown: 'PGDN', NumpadAdd: 'NUMADD', NumpadSubtract: 'NUMSUBTRACT', NumpadMultiply: 'NUMMULTIPLY', NumpadDivide: 'NUMDIVIDE', NumpadDecimal: 'NUMDECIMAL',
+};
+function keyName(e) {
+  if (KEYCODES[e.code]) return KEYCODES[e.code];
+  const pad = /^Numpad(\d)$/.exec(e.code), digit = /^Digit(\d)$/.exec(e.code);
+  if (pad) return 'NUM' + pad[1];
+  if (digit) return digit[1];
+  if (/^F([1-9]|1[0-2])$/.test(e.code)) return e.code;
+  return /^[a-z]$/i.test(e.key) ? e.key.toUpperCase() : null;
+}
+
+// Waits for a key or a mouse button; answers its name, or null when given up.
+function capture(label) {
+  return new Promise(resolve => {
+    const el = document.createElement('div');
+    el.className = 'modal';
+    el.innerHTML = `<div class="box"><h3>${esc(label)}</h3><div class="zone"><b>${t('ctl.press')}</b><span>${t('ctl.pressD')}</span></div><div class="row"><span class="grow"></span><button class="btn" data-x="">${t('set.cancel')}</button></div></div>`;
+    const zone = el.querySelector('.zone');
+    const done = k => { el.remove(); document.removeEventListener('keydown', key, true); resolve(k); };
+    const key = e => {
+      e.preventDefault(); e.stopPropagation();
+      if (e.repeat) return;
+      const k = keyName(e);
+      if (k) return done(k);
+      zone.classList.remove('no'); void zone.offsetWidth; zone.classList.add('no');
+      zone.lastElementChild.textContent = t('ctl.unknown');
+    };
+    zone.addEventListener('mousedown', e => { e.preventDefault(); done('MOUSE' + ([1, 3, 2, 4, 5][e.button] ?? 1)); });
+    el.addEventListener('mouseup', e => e.preventDefault());
+    el.addEventListener('auxclick', e => e.preventDefault());
+    el.addEventListener('click', e => { if (e.target.closest('[data-x]')) done(null); });
+    document.addEventListener('keydown', key, true);
+    document.body.append(el);
+  });
+}
+
 function controlsPage() {
   if (!S.port) return `<div class="note">${t('err.no_port')}</div>`;
   if (!cfg) return `<div class="note">…</div>`;
-  if (cfg.controls == null) return `<div class="note" style="margin-top:10px">${t('ctl.none')}</div>`;
-  return `<div class="toolbar"><span class="muted grow">${t('ctl.hint')}</span>${cfg.hasExample ? `<button class="btn" data-act="open" data-what="example">${t('ctl.example')}</button>` : ''}<button class="btn primary" data-act="saveControls" ${S.running ? 'disabled' : ''}>${ICON.check}${t('ctl.save')}</button></div>
-    <textarea class="editor" id="controls" spellcheck="false">${esc(cfg.controls)}</textarea>`;
+  if (cfg.controls == null) return `<div class="note" style="margin-top:10px">${t('ctl.none')}${cfg.hasExample ? `<div class="row" style="margin-top:10px"><button class="btn primary" data-act="createControls" ${S.running ? 'disabled' : ''}>${ICON.plus}${t('ctl.create')}</button></div>` : ''}</div>`;
+  const off = S.running ? 'disabled' : '';
+  const row = b => `<div class="set"><div><div class="t">${esc(actionName(b.action))}<span class="key mono">${esc(b.action)}</span></div></div><div class="keys">
+      ${b.keys.map(k => `<span class="cap"><button data-act="rebind" data-action="${esc(b.action)}" data-key="${esc(k)}" ${off}>${esc(keyCap(k))}</button><button class="x" data-act="unbind" data-action="${esc(b.action)}" data-key="${esc(k)}" ${off} aria-label="×">×</button></span>`).join('') || `<span class="muted small">${t('ctl.nokey')}</span>`}
+      <span class="cap add"><button data-act="bind" data-action="${esc(b.action)}" ${off} aria-label="+">+</button></span></div></div>`;
+  const groups = Object.keys(KEYGROUPS).map(g => {
+    const rows = cfg.bindings.filter(b => groupOf(b.action) === g).sort((a, b) => KEYGROUPS[g].indexOf(a.action) - KEYGROUPS[g].indexOf(b.action));
+    return rows.length ? `<h2>${t('ctl.g.' + g)} <small>${rows.length}</small></h2><div class="card group">${rows.map(row).join('')}</div>` : '';
+  }).join('');
+  return `<div class="toolbar"><span class="muted grow">${t('ctl.hint')}${S.running ? ` <b class="why">${t('err.game_running')}</b>` : ''}</span><button class="btn" data-act="open" data-what="controls">${ICON.folder}${t('ctl.file')}</button>${cfg.hasExample ? `<button class="btn" data-act="open" data-what="example">${t('ctl.example')}</button>` : ''}</div>${groups}`;
 }
 
-const RENDER = { home: homePage, library: libraryPage, settings: settingsPage, saves: savesPage, controls: controlsPage };
+function modsPage() {
+  if (!S.port) return `<div class="note">${t('err.no_port')}</div>`;
+  if (!mods) return `<div class="note">…</div>`;
+  const off = mods.running ? 'disabled' : '';
+  return `<div class="toolbar"><div class="grow"><b>${t('mods.use')}</b><div class="muted small">${t('mods.hint')}${mods.running ? ` <b class="why">${t('err.game_running')}</b>` : ''}</div></div>${sw(S.port.mods, 'modsOn')}
+      <button class="btn" data-act="modAdd" ${off}>${ICON.plus}${t('mods.add')}</button><button class="btn" data-act="open" data-what="mods">${ICON.folder}${t('lib.folder')}</button></div>
+    ${mods.files.length ? `<div class="card group">${mods.files.map(f => `<div class="set ${f.on && S.port.mods ? '' : 'dimmed'}"><div><div class="t">${esc(f.name)}</div><div class="n">${fmtSize(f.size)} · ${esc(fmtDate(f.date))}</div></div>
+      <div class="row">${sw(f.on, 'modToggle', `data-name="${esc(f.name)}"`, mods.running)}<button class="btn small icon" data-act="modRemove" data-name="${esc(f.name)}" title="${t('lib.remove')}" aria-label="${t('lib.remove')}" ${off}>${ICON.trash}</button></div></div>`).join('')}</div>`
+      : `<div class="note">${t('mods.empty')}</div>`}
+    <div class="muted small mono" style="margin-top:10px;user-select:text">${esc(mods.folder)}</div>`;
+}
+
+const RENDER = { home: homePage, library: libraryPage, settings: settingsPage, saves: savesPage, controls: controlsPage, mods: modsPage };
 
 // ---------- Drawing ----------
 function chrome() {
-  $('#nav').innerHTML = PAGES.map(p => `<button class="navbtn ${p === page ? 'on' : ''}" data-act="go" data-page="${p}">${ICON[p]}<span>${t('nav.' + p)}</span>${p === 'library' && S.update?.available ? '<i class="dot"></i>' : ''}</button>`).join('');
+  $('#nav').innerHTML = PAGES.map(p => `<button class="navbtn ${p === page ? 'on' : ''}" data-act="go" data-page="${p}">${ICON[p]}<span>${t('nav.' + p)}</span>${p === 'library' && S.ports.some(x => x.update?.available) ? '<i class="dot"></i>' : ''}</button>`).join('');
   $('#crumb').textContent = 'Leonida Launcher · ' + t('nav.' + page);
   $('#version').textContent = 'v' + S.version;
   $('#gamepill').className = 'pill ' + (S.running ? 'live' : '');
@@ -315,6 +431,7 @@ async function go(to) {
   page = to;
   render();
   if (!S.port) { if (!catalog) loadCatalog(); return; }
+  if (to === 'mods') { try { mods = await call('mods'); } catch (e) { toast(errorText(e), 'bad'); } render(false); }
   if (to === 'library' && !catalog) loadCatalog();
   if (to === 'settings' || to === 'controls') { pending.clear(); try { cfg = await call('config'); } catch (e) { cfg = { options: [], controls: null }; toast(errorText(e), 'bad'); } render(false); }
   if (to === 'saves') { try { saves = await call('saves'); } catch (e) { toast(errorText(e), 'bad'); } render(false); }
@@ -338,7 +455,18 @@ async function tick() {
   setTimeout(tick, S?.task ? 500 : 2000);
 }
 
-const checkQuietly = () => { if (S?.port?.updatable && !S.task) call('checkUpdate').then(r => { S = r; render(false); }).catch(() => { }); };
+const checkQuietly = () => { if (S?.ports.some(p => p.update) && !S.task) call('checkUpdate').then(r => { S = r; render(false); }).catch(() => { }); };
+const keysOf = action => cfg.bindings.find(b => b.action === action).keys;
+async function rebind(action, keys) {
+  try { cfg = await call('saveBindings', { previous: cfg.controls, bindings: { [action]: keys } }); }
+  catch (e) { toast(errorText(e), 'bad'); }
+  render(false);
+}
+async function modsDo(action, params = {}) {
+  try { mods = await call(action, params); S = await call('state'); }
+  catch (e) { toast(errorText(e), 'bad'); }
+  render(false);
+}
 
 // ---------- Actions ----------
 const ACTIONS = {
@@ -347,31 +475,43 @@ const ACTIONS = {
   console: d => act('prefs', { seriesS: d.v === 's' }),
   intro: () => act('prefs', { intro: !S.port.intro }),
   preset: () => act('prefs', { seriesS: S.advice.seriesS }),
-  autoUpdate: async () => { await act('prefs', { autoUpdate: !S.port.autoUpdate }); if (S.port.autoUpdate) checkQuietly(); },
-  gameDir: () => act('gameDir'),
-  fg: d => act('fg', { backend: d.v }).then(r => r && toast(t('fg.set', d.v === 'ngx' ? 'NGX' : 'Streamline'), 'ok')),
+  win: d => { call('window', { do: d.do }).catch(() => { }); },
+  autoUpdate: async () => { await act('prefs', { autoUpdate: !S.autoUpdate }); if (S.autoUpdate) checkQuietly(); },
+  installFolder: () => act('installFolder', { title: t('pick.install') }),
+  gameDir: () => act('gameDir', { title: t('home.gamedir') }),
+  fg: d => act('fg', { backend: d.v }),
+  modsOn: () => act('prefs', { mods: !S.port.mods }),
+  modToggle: (d, el) => modsDo('modToggle', { name: d.name, on: !el.classList.contains('on') }),
+  modAdd: () => modsDo('modAdd', { title: t('mods.add') }),
+  modRemove: async d => { if (await ask({ title: t('rm.title', d.name), text: t('mods.rmText'), ok: t('rm.ok') })) modsDo('modRemove', { name: d.name }); },
+  removePort: async d => {
+    let info;
+    try { info = await call('portInfo', { folder: d.folder }); } catch (e) { return toast(errorText(e), 'bad'); }
+    const text = t('rm.text', esc(info.folder), fmtSize(info.bytes)) + (info.saves ? ` <b class="why">${t('rm.saves', info.saves)}</b>` : '');
+    if (await ask({ title: t('rm.title', `${info.kind} ${info.version}`), text, ok: t('rm.ok') })) act('removePort', { folder: d.folder });
+  },
+  bind: async d => { const k = await capture(actionName(d.action)); if (k && !keysOf(d.action).includes(k)) rebind(d.action, [...keysOf(d.action), k]); },
+  rebind: async d => { const k = await capture(actionName(d.action)); if (k && k !== d.key) rebind(d.action, keysOf(d.action).map(x => x === d.key ? k : x)); },
+  unbind: d => rebind(d.action, keysOf(d.action).filter(x => x !== d.key)),
+  createControls: async () => { try { cfg = await call('createControls'); } catch (e) { toast(errorText(e), 'bad'); } render(false); },
   mfg: () => act('mfg', { on: !S.port.mfg.on }),
   extra: d => act('extra', { id: d.id }),
   scan: async () => { scanning = true; render(false); await act('scan'); scanning = false; render(false); },
-  addFolder: () => act('addFolder').then(() => { catalog = null; }),
+  addFolder: () => act('addFolder', { title: t('lib.add') }).then(() => { catalog = null; }),
   select: d => act('select', { folder: d.folder }).then(checkQuietly),
-  install: async d => { const before = S.port?.folder; const r = await act('install', { id: d.id }); if (r && r.port?.folder !== before) { toast(t('done.install'), 'ok'); page = 'home'; render(); } },
-  checkUpdate: () => act('checkUpdate'),
-  installUpdate: () => act('installUpdate'),
-  rollback: () => act('rollback'),
-  runtimes: () => act('runtimes'),
-  open: d => call('open', { what: d.what }).catch(e => toast(errorText(e), 'bad')),
+  install: async d => { const before = S.port?.folder; const r = await act('install', { id: d.id, title: t('pick.install') }); if (r && r.port?.folder !== before) { toast(t('done.install'), 'ok'); page = 'home'; render(); } },
+  checkUpdate: d => act('checkUpdate', d.folder ? { folder: d.folder } : {}),
+  installUpdate: d => act('installUpdate', { folder: d.folder }),
+  rollback: d => act('rollback', { folder: d.folder }),
+  runtimes: d => act('runtimes', { folder: d.folder }),
+  open: d => call('open', { what: d.what, folder: d.folder }).catch(e => toast(errorText(e), 'bad')),
   cancelSettings: () => { pending.clear(); render(false); },
   reloadSettings: () => go('settings'),
   applySettings: async () => {
     const changes = [...pending].map(([id, value]) => { const [file, key] = id.split('|'); return { file, key, value, original: cfg.options.find(o => o.file === file && o.key === key).value }; });
-    try { cfg = await call('saveOptions', { changes }); pending.clear(); toast(t('set.saved'), 'ok'); S = await call('state'); }
+    try { cfg = await call('saveOptions', { changes }); pending.clear(); S = await call('state'); }
     catch (e) { toast(errorText(e), 'bad'); }
     render(false);
-  },
-  saveControls: async () => {
-    try { cfg = await call('saveControls', { previous: cfg.controls, text: $('#controls').value }); toast(t('ctl.saved'), 'ok'); }
-    catch (e) { toast(errorText(e), 'bad'); }
   },
   saveToggle: async (d, el) => {
     try { saves = await call('saveToggle', { profile: d.profile, id: d.id, active: !el.classList.contains('on') }); }
@@ -379,7 +519,7 @@ const ACTIONS = {
     render(false);
   },
   saveImport: async d => {
-    try { saves = await call('saveImport', { profile: d.profile }); toast(t('sav.done'), 'ok'); }
+    try { saves = await call('saveImport', { profile: d.profile, title: t('sav.import') }); toast(t('sav.done'), 'ok'); }
     catch (e) { toast(errorText(e), 'bad'); }
     render(false);
   },

@@ -49,6 +49,12 @@
         <span id="gamepill" class="pill"></span>
       </div>
     </header>
+    <!-- After the header: a no-drag area only cuts into the drag areas that come before it in the page. -->
+    <div class="winbtns">
+      <button data-act="win" data-do="minimize" aria-label="Minimize"><svg viewBox="0 0 12 12"><path d="M1.500 6.500h9"/></svg></button>
+      <button data-act="win" data-do="maximize" aria-label="Maximize"><svg class="max" viewBox="0 0 12 12"><rect x="1.500" y="1.500" width="9" height="9" rx="1"/></svg><svg class="restore" viewBox="0 0 12 12"><rect x="1.500" y="3.500" width="7" height="7" rx="1"/><path d="M3.500 3.500v-2h7v7h-2"/></svg></button>
+      <button data-act="win" data-do="close" class="close" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>
+    </div>
     <div id="pages"></div>
   </main>
 </div>

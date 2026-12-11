@@ -20,11 +20,11 @@ static class Game
         if (port.Script)
         {
             var switches = Ports.ScriptSwitches(port);
-            bool other = !prefs.Profile.Equals("data", StringComparison.OrdinalIgnoreCase) && Ports.Profiles(port).Contains(prefs.Profile, StringComparer.OrdinalIgnoreCase);
-            string script = other ? ProfileScript : @"bin\launch.ps1";
+            bool other = OtherProfile(port, prefs);
+            string script = other || !prefs.Mods ? ProfileScript : @"bin\launch.ps1";
             string tail = (prefs.SeriesS && switches.Contains("SeriesS") ? " -SeriesS" : "") + (prefs.Intro && switches.Contains("Intro") ? " -Intro" : "");
             return new LaunchPlan(PowerShell, $"-NoProfile -ExecutionPolicy Bypass -File \"{Path.Combine(port.Folder, script)}\"{tail}",
-                port.Folder, new(), $"powershell -NoProfile -ExecutionPolicy Bypass -File {script}{tail}" + (other ? $"   [{prefs.Profile}]" : ""));
+                port.Folder, new(), $"powershell -NoProfile -ExecutionPolicy Bypass -File {script}{tail}" + (other ? $"   [{prefs.Profile}]" : "") + (prefs.Mods ? "" : "   [LARP_NO_MODS=1]"));
         }
         string exe = Path.Combine(prefs.GameDir, Ports.GameExe);
         string args = $"run \"{exe}\" --execute" + (prefs.SeriesS ? " --console series-s" : "")
@@ -36,18 +36,33 @@ static class Game
         foreach (var (variable, folder) in new[] { ("LARP_DLSS_PATH", "dlss"), ("LARP_FSR_PATH", "fsr"), ("LARP_STREAMLINE_DIR", "streamline") })
             if (Directory.Exists(Path.Combine(home, folder))) env[variable] = Path.Combine(home, folder);
         if (prefs.FgBackend == "streamline") env["LARP_FG_BACKEND"] = "streamline";
+        if (!prefs.Mods) env["LARP_NO_MODS"] = "1";
         string unlocker = Path.Combine(home, "mfg", "MFGUnlocker.dll");
         if (prefs.MfgUnlocker && File.Exists(unlocker)) env["LARP_MFG_UNLOCKER"] = unlocker;
         return new LaunchPlan(port.Core, args, home, env, $"{Path.GetFileName(port.Core)} {args}");
     }
 
+    static bool OtherProfile(PortInfo port, PortPrefs prefs) =>
+        !prefs.Profile.Equals("data", StringComparison.OrdinalIgnoreCase) && Ports.Profiles(port).Contains(prefs.Profile, StringComparer.OrdinalIgnoreCase);
+
     // The port's launch script names its data folder itself and clears every LARP_* variable first: to start on
-    // another data folder, the game goes through a copy of the script that names that folder, written at each launch.
-    public static void WriteProfileScript(PortInfo port, string profile)
+    // another data folder or without the mods, the game goes through a copy of the script that says so, written at
+    // each launch.
+    public static void WriteProfileScript(PortInfo port, PortPrefs prefs)
     {
-        string text = File.ReadAllText(Path.Combine(port.Folder, @"bin\launch.ps1"));
-        string ours = text.Replace("Join-Path $here 'data'", $"Join-Path $here '{profile}'");
-        if (ours == text) throw new AppError("no_profile_hook", profile);
+        string text = File.ReadAllText(Path.Combine(port.Folder, @"bin\launch.ps1")), ours = text;
+        if (OtherProfile(port, prefs))
+        {
+            ours = text.Replace("Join-Path $here 'data'", $"Join-Path $here '{prefs.Profile}'");
+            if (ours == text) throw new AppError("no_profile_hook", prefs.Profile);
+        }
+        if (!prefs.Mods)
+        {
+            // Before the first variable the script sets itself, so after the line that clears them all.
+            var first = System.Text.RegularExpressions.Regex.Match(ours, @"(?m)^\$env:LARP_DATA_DIR\s*=");
+            if (!first.Success) throw new AppError("no_mods_hook");
+            ours = ours.Insert(first.Index, "$env:LARP_NO_MODS = '1'\r\n");
+        }
         Files.WriteText(Files.Guarded(port.Folder, ProfileScript), ours);
     }
 
@@ -55,7 +70,7 @@ static class Game
     public static Process Start(PortInfo port, PortPrefs prefs, Action<string> log, Action<int> done)
     {
         var plan = Plan(port, prefs);
-        if (port.Script && plan.Arguments.Contains(ProfileScript)) WriteProfileScript(port, prefs.Profile);
+        if (port.Script && plan.Arguments.Contains(ProfileScript)) WriteProfileScript(port, prefs);
         var info = new ProcessStartInfo(plan.File, plan.Arguments)
         {
             WorkingDirectory = plan.WorkingDirectory, UseShellExecute = false, CreateNoWindow = true,

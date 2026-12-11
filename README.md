@@ -21,10 +21,12 @@ It finds your ports, downloads and updates them, and puts every setting one clic
 | | |
 |---|---|
 | ▶️ **Play** | Starts LarpCity, VODKA or CNF with the port's own launch line: Series X or S preset, data profile, intro videos, game folder. |
-| 📦 **Ports** | Detects the ports on your PC, downloads the ones you miss from their GitHub releases and keeps them up to date, with a backup you can roll back to. |
+| 📦 **Ports** | Detects the ports on your PC, downloads the ones you miss from their GitHub releases and keeps them up to date, with a backup you can roll back to. Each card shows its own updates; a port you no longer want goes to the Recycle Bin. |
 | 🎯 **Advice** | Reads your graphics card and tells you which port, preset and frame generation suit it. |
 | ⚡ **Frame generation** | NGX or NVIDIA Streamline, plus MFG Unlocker and Intel XeSS as options, fetched for you. |
-| 🎛️ **Settings** | Every setting the port exposes, searchable, with the port's own descriptions. Keyboard and mouse controls too. |
+| 🎛️ **Settings** | Every setting the port exposes, searchable, with the port's own descriptions. |
+| ⌨️ **Controls** | Key remapping: click a key to replace it, add a second one, bind mouse buttons. |
+| 🧩 **Mods** | The port's `mods` folder: add, switch off or remove `.dll` / `.asi` mods, and start the game with or without them. |
 | 💾 **Saves** | Your saves per data profile, with mission and completion. Enable, disable, import: nothing is ever edited or deleted. |
 | 🔄 **Self-update** | A newer launcher installs itself when you open it. |
 

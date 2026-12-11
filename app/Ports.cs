@@ -126,8 +126,24 @@ static class Ports
         catch { return DateTime.MinValue; }
     }
 
+    // Why a port's folder must not be sent to the Recycle Bin, or null: a drive's root, or a folder that holds the game.
+    public static string? RemovalBlocker(string folder, IEnumerable<string> gameDirs)
+    {
+        string full = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+        if (Path.GetDirectoryName(full.TrimEnd('\\')) == null) return "bad_path";
+        if (GameDirValid(folder)) return "holds_game";
+        foreach (var game in gameDirs.Where(GameDirValid))
+            if ((Path.GetFullPath(game).TrimEnd('\\') + "\\").StartsWith(full, StringComparison.OrdinalIgnoreCase)) return "holds_game";
+        return null;
+    }
+
+    // Where the port reads its mods: beside options.ini for a script port, beside its program otherwise.
+    public static string ModsDir(PortInfo p) => Path.Combine(p.Script ? p.Folder : Path.GetDirectoryName(p.Core)!, "mods");
+
     public static bool GameRunning()
     {
+        // For trials on a throw-away port while a real game runs on this PC.
+        if (Environment.GetEnvironmentVariable("LEONIDA_TEST_NO_GAME") == "1") return false;
         foreach (var name in ProcessNames)
         {
             var processes = Process.GetProcessesByName(name);

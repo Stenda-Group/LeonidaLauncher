@@ -72,4 +72,26 @@ static class Files
 
     public static void WriteJson<T>(string path, T value) =>
         WriteText(path, JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
+
+    // A folder or a file goes to the Recycle Bin, never straight to nothing: Windows asks by itself when the folder is too
+    // large for the bin and would be destroyed. False when the user gave up there.
+    public static bool Recycle(string path, IntPtr window)
+    {
+        var op = new SHFILEOPSTRUCT { hwnd = window, wFunc = 3 /* FO_DELETE */, pFrom = Path.GetFullPath(path) + "\0",
+            fFlags = 0x0040 /* ALLOWUNDO */ | 0x0010 /* NOCONFIRMATION */ | 0x4000 /* WANTNUKEWARNING */ };
+        int code = SHFileOperation(ref op);
+        if (code != 0 && code != 0x4C7 /* cancelled */) throw new AppError("io", $"SHFileOperation 0x{code:X}");
+        return !Directory.Exists(path) && !File.Exists(path);
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    struct SHFILEOPSTRUCT
+    {
+        public IntPtr hwnd; public uint wFunc; public string pFrom; public string? pTo; public ushort fFlags;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] public bool fAnyOperationsAborted;
+        public IntPtr hNameMappings; public string? lpszProgressTitle;
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
 }

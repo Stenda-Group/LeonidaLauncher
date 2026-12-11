@@ -129,6 +129,15 @@ static class SelfTest
         config.SaveControls(controls, controls + "crouch = SHIFT\r\n");
         Check("controls are written", config.Read("controls").EndsWith("crouch = SHIFT\r\n"));
         Check("a line that is no assignment is refused", Code(() => config.SaveControls(config.Read("controls"), "jump B\r\n")) == "controls_invalid");
+
+        string keys = "# keys\r\nprofile = custom\r\nmove_up = Z ; forward\r\nenter_vehicle = F, e\r\nmap = none\r\nkeyboard_driving = 1\r\n; walk = G\r\n";
+        var read = GameConfig.Bindings(keys);
+        Check("keys: actions are read, settings and comments are not",
+            read.Select(b => b.Action).SequenceEqual(new[] { "move_up", "enter_vehicle", "map" }) && read[1].Keys.SequenceEqual(new[] { "F", "E" }) && read[2].Keys.Length == 0);
+        string rebound = GameConfig.SetBindings(keys, new Dictionary<string, string[]> { ["move_up"] = new[] { "W", "UP" }, ["enter_vehicle"] = Array.Empty<string>(), ["profile"] = new[] { "X" } });
+        Check("keys: only the bound lines change, comments and settings stay",
+            rebound == keys.Replace("move_up = Z ;", "move_up = W, UP ;").Replace("enter_vehicle = F, e", "enter_vehicle = none"), rebound);
+        Check("keys: a name that is no key is refused", Code(() => GameConfig.SetBindings(keys, new Dictionary<string, string[]> { ["map"] = new[] { "M = 1" } })) == "invalid_value");
     }
 
     static void Launch(PortInfo port, string root)
@@ -141,10 +150,33 @@ static class SelfTest
         Check("Series X with the intro", Game.Plan(port, new PortPrefs { Intro = true }).Arguments.EndsWith("launch.ps1\" -Intro"));
 
         prefs = new PortPrefs { Profile = "data-coop" };
-        Game.WriteProfileScript(port, prefs.Profile);
+        Game.WriteProfileScript(port, prefs);
         string stock = File.ReadAllText(Path.Combine(port.Folder, @"bin\launch.ps1")), ours = File.ReadAllText(Path.Combine(port.Folder, @"bin\launch-profile.ps1"));
         Check("another data folder: the same script, only the data folder differs",
             Game.Plan(port, prefs).Arguments.Contains(@"bin\launch-profile.ps1") && ours == stock.Replace("Join-Path $here 'data'", "Join-Path $here 'data-coop'") && ours != stock);
+
+        prefs = new PortPrefs { Mods = false };
+        Game.WriteProfileScript(port, prefs);
+        ours = File.ReadAllText(Path.Combine(port.Folder, @"bin\launch-profile.ps1"));
+        Check("without mods: the same script, told not to load them after it cleared the variables",
+            Game.Plan(port, prefs).Arguments.Contains(@"bin\launch-profile.ps1") && ours.Replace("$env:LARP_NO_MODS = '1'\r\n", "") == stock
+            && ours.IndexOf("LARP_NO_MODS") < ours.IndexOf("$env:LARP_DATA_DIR") && ours.IndexOf("LARP_NO_MODS") > ours.IndexOf("Remove-Item"));
+        Check("with mods and the main data folder: the port's own script", Game.Plan(port, new PortPrefs()).Arguments.Contains(@"bin\launch.ps1"));
+
+        string mods = Ports.ModsDir(port), pick = Path.Combine(root, "picked.asi");
+        File.WriteAllText(pick, "a mod");
+        Mods.Add(mods, new[] { pick });
+        Mods.Toggle(mods, "picked.asi", false);
+        bool aside = Mods.List(mods) is [{ Name: "picked.asi", On: false }] && File.Exists(Path.Combine(mods, "picked.asi.off"));
+        Mods.Toggle(mods, "picked.asi", true);
+        File.WriteAllText(Path.Combine(mods, "notes.txt"), "");
+        Check("mods: added beside options.ini, put aside and given back, other files ignored",
+            mods == Path.Combine(port.Folder, "mods") && aside && Mods.List(mods) is [{ Name: "picked.asi", On: true, Size: 5 }]);
+        Check("mods: a name outside the folder or that is no mod is refused",
+            Code(() => Mods.Toggle(mods, @"..\bin\larp.exe", false)) == "bad_path" && Code(() => Mods.PathOf(mods, "notes.txt")) == "bad_path" && Code(() => Mods.Add(mods, new[] { Path.Combine(mods, "notes.txt") })) == "bad_path");
+
+        Check("delete: a drive's root and a folder that holds the game are refused, a port's folder is not",
+            Ports.RemovalBlocker(Path.GetPathRoot(root)!, Array.Empty<string>()) == "bad_path" && Ports.RemovalBlocker(port.Folder, new[] { Path.Combine(port.Folder, "game") }) == null);
 
         string bare = Path.Combine(root, "vodka"), game = Path.Combine(root, "game");
         Directory.CreateDirectory(bare);
@@ -162,6 +194,8 @@ static class SelfTest
         bool without = !Game.Plan(vodka, wanted).Env.ContainsKey("LARP_MFG_UNLOCKER");
         Directory.CreateDirectory(Path.Combine(bare, "mfg"));
         File.WriteAllText(Path.Combine(bare, @"mfg\MFGUnlocker.dll"), "");
+        Check("delete: the folder the game is in stays", Ports.RemovalBlocker(root, new[] { game }) == "holds_game" && Ports.RemovalBlocker(game, Array.Empty<string>()) == "holds_game");
+        Check("without mods: a port without script is told so", Game.Plan(vodka, new PortPrefs { GameDir = game, Mods = false }).Env["LARP_NO_MODS"] == "1" && !Game.Plan(vodka, wanted).Env.ContainsKey("LARP_NO_MODS"));
         Check("VODKA is given the unlocker's path only when the option is on and the file is there",
             without && Game.Plan(vodka, wanted).Env["LARP_MFG_UNLOCKER"] == Path.Combine(bare, @"mfg\MFGUnlocker.dll")
             && !Game.Plan(vodka, new PortPrefs { GameDir = game }).Env.ContainsKey("LARP_MFG_UNLOCKER"));

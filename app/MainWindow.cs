@@ -35,25 +35,60 @@ sealed class MainWindow : Form
         StartPosition = FormStartPosition.CenterScreen;
         using (var icon = Open("img/icon.ico")) if (icon != null) Icon = new Icon(icon);
         Controls.Add(_view);
-        _bridge.PickFolder = start => (string?)Invoke(() =>
+        _bridge.PickFolder = (start, title) => (string?)Invoke(() =>
         {
-            using var d = new FolderBrowserDialog { UseDescriptionForTitle = true, SelectedPath = start, Description = "Leonida Launcher" };
+            using var d = new FolderBrowserDialog { UseDescriptionForTitle = true, SelectedPath = start, Description = title };
             return d.ShowDialog(this) == DialogResult.OK ? d.SelectedPath : null;
         });
+        _bridge.Recycle = path => (bool)Invoke(() => Files.Recycle(path, Handle));
+        _bridge.PickFiles = title => (string[]?)Invoke(() =>
+        {
+            using var d = new OpenFileDialog { Title = title, Multiselect = true, Filter = "Mods (*.dll;*.asi)|*.dll;*.asi" };
+            return d.ShowDialog(this) == DialogResult.OK ? d.FileNames : null;
+        });
+        Resize += (_, _) =>
+        {
+            Padding = new Padding(0, WindowState == FormWindowState.Normal ? Grip : 0, 0, 0);
+            PostWindow();
+        };
+        Padding = new Padding(0, Grip, 0, 0);
         Load += async (_, _) => await Start();
     }
 
     static WebView2 NewView() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Background };
 
-    protected override void OnHandleCreated(EventArgs e)
+    // The window has no Windows title bar: the page draws its own (drag area and the three buttons). The side and
+    // bottom borders stay Windows' own, so resizing, the shadow and snapping work as usual; a thin strip above the page
+    // resizes from the top.
+    const int Grip = 4;
+
+    protected override void WndProc(ref Message m)
     {
-        base.OnHandleCreated(e);
-        int yes = 1;
-        DwmSetWindowAttribute(Handle, 20, ref yes, sizeof(int));  // dark title bar
+        if (m.Msg == 0x83 /* WM_NCCALCSIZE */ && m.WParam != IntPtr.Zero)
+        {
+            int top = Marshal.ReadInt32(m.LParam, 4);
+            base.WndProc(ref m);
+            // Maximised, Windows pushes the frame off the screen: the page must not follow it there.
+            Marshal.WriteInt32(m.LParam, 4, top + (IsZoomed(Handle) ? GetSystemMetrics(33) + GetSystemMetrics(92) : 0));
+            return;
+        }
+        base.WndProc(ref m);
+        if (m.Msg == 0x84 /* WM_NCHITTEST */ && (int)m.Result == 1 /* HTCLIENT */ && WindowState == FormWindowState.Normal)
+        {
+            long at = m.LParam.ToInt64();
+            var p = PointToClient(new Point((short)(at & 0xFFFF), (short)((at >> 16) & 0xFFFF)));
+            if (p.Y < Grip) m.Result = p.X < 12 ? 13 /* HTTOPLEFT */ : p.X > ClientSize.Width - 12 ? 14 /* HTTOPRIGHT */ : 12 /* HTTOP */;
+        }
     }
 
-    [DllImport("dwmapi.dll")]
-    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    void PostWindow() =>
+        _view.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { @event = "window", maximized = WindowState == FormWindowState.Maximized }));
+
+    [DllImport("user32.dll")]
+    static extern bool IsZoomed(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    static extern int GetSystemMetrics(int index);
 
     static Stream? Open(string path) =>
         Resources.TryGetValue(path.Replace('\\', '/').TrimStart('/'), out var name) ? Self.GetManifestResourceStream(name) : null;
@@ -99,6 +134,10 @@ sealed class MainWindow : Form
         cw.Settings.AreDefaultContextMenusEnabled = false;
         cw.Settings.IsStatusBarEnabled = false;
         cw.Settings.IsZoomControlEnabled = false;
+        // The page's own title bar moves the window (CSS app-region).
+        // shortcut: a WebView2 runtime older than 123 refuses this and the window cannot be dragged, update the runtime.
+        try { cw.Settings.IsNonClientRegionSupportEnabled = true; } catch (NotImplementedException) { }
+        cw.NavigationCompleted += (_, _) => PostWindow();
 #if !DEBUG
         cw.Settings.AreDevToolsEnabled = false;
         cw.Settings.AreBrowserAcceleratorKeysEnabled = false;
@@ -130,9 +169,19 @@ sealed class MainWindow : Form
         long rid = m["rid"]?.GetValue<long>() ?? 0;
         string action = m["action"]?.GetValue<string>() ?? "";
         string json;
+        if (action == "window")
+        {
+            string what = m["do"]?.GetValue<string>() ?? "";
+            if (what == "close") { Close(); return; }
+            WindowState = what == "minimize" ? FormWindowState.Minimized
+                : WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
+            _view.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { rid, ok = true }));
+            return;
+        }
         try
         {
             object? data = await Task.Run(() => _bridge.Handle(action, m));
+            if (action == "play") WindowState = FormWindowState.Minimized;  // out of the game's way
             json = JsonSerializer.Serialize(new { rid, ok = true, data }, Camel);
         }
         catch (AppError ex) { json = JsonSerializer.Serialize(new { rid, ok = false, code = ex.Code, detail = ex.Detail }); }
