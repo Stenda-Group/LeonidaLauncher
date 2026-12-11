@@ -301,7 +301,8 @@ function savesPage() {
   return `<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="ringgrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb347"/><stop offset=".55" stop-color="#ff5f8f"/><stop offset="1" stop-color="#a24bff"/></linearGradient></defs></svg>
     <div class="note" style="margin-top:6px">${t('sav.hint')}${saves.running ? ` <b class="why">${t('err.game_running')}</b>` : ''}</div>
     ${saves.profiles.map(pr => `<h2>${esc(profileName(pr.name))} <small>${pr.saves.length}</small>${pr.name === saves.active ? `<span class="tag ok">${ICON.check}${t('sav.used')}</span>` : `<button class="btn small" data-act="useProfile" data-profile="${esc(pr.name)}">${t('sav.use')}</button>`}<span class="grow"></span>
-      ${pr.folder ? `<button class="btn small" data-act="saveImport" data-profile="${esc(pr.name)}" ${saves.running ? 'disabled' : ''}>${ICON.plus}${t('sav.import')}</button>` : ''}</h2>
+      ${pr.folder ? `<button class="btn small" data-act="saveImport" data-profile="${esc(pr.name)}" ${saves.running ? 'disabled' : ''}>${ICON.plus}${t('sav.import')}</button>` : ''}
+      ${pr.folder ? saves.sources.map(x => `<button class="btn small" data-act="saveCopy" data-profile="${esc(pr.name)}" data-from="${esc(x.folder)}" data-fromprofile="${esc(x.profile)}" title="${esc(x.folder)}" ${saves.running ? 'disabled' : ''}>${ICON.down}${t('sav.copy', esc(`${x.kind} ${x.version} · ${profileName(x.profile)}`), x.count)}</button>`).join('') : ''}</h2>
       ${!pr.folder ? `<div class="note">${t('sav.nodata')}</div>` : pr.saves.length ? `<div class="savegrid rise">${pr.saves.map(s => card(pr.name, s)).join('')}</div>` : `<div class="note">${t('sav.empty')}</div>`}`).join('')}`;
 }
 
@@ -520,6 +521,11 @@ const ACTIONS = {
   },
   saveImport: async d => {
     try { saves = await call('saveImport', { profile: d.profile, title: t('sav.import') }); toast(t('sav.done'), 'ok'); }
+    catch (e) { toast(errorText(e), 'bad'); }
+    render(false);
+  },
+  saveCopy: async d => {
+    try { saves = await call('saveCopy', { profile: d.profile, from: d.from, fromProfile: d.fromprofile }); toast(t('sav.done'), 'ok'); }
     catch (e) { toast(errorText(e), 'bad'); }
     render(false);
   },

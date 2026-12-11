@@ -135,6 +135,7 @@ const T = {
 
   "sav.hint": ["Désactiver met la sauvegarde de côté : rien n’est supprimé ni modifié. Un emplacement n’a qu’une sauvegarde active : en activer une autre range celle en place.", "Disabling puts the save aside: nothing is deleted or edited. A slot holds one active save: enabling another one puts the current one aside.", "Desactivar aparta la partida: nada se borra ni se modifica. Una ranura tiene una sola partida activa: activar otra aparta la actual.", "Disattivare mette da parte il salvataggio: nulla viene eliminato o modificato. Uno slot ha un solo salvataggio attivo: attivarne un altro mette da parte quello presente.", "Отключение убирает сохранение в сторону: ничего не удаляется и не меняется. В слоте одно активное сохранение: включение другого убирает текущее."],
   "sav.import": ["Importer…", "Import…", "Importar…", "Importa…", "Импорт…"],
+  "sav.copy": ["Reprendre de {0} ({1})", "Copy from {0} ({1})", "Copiar de {0} ({1})", "Copia da {0} ({1})", "Скопировать из {0} ({1})"],
   "sav.open": ["Ouvrir le dossier", "Open the folder", "Abrir la carpeta", "Apri la cartella", "Открыть папку"],
   "sav.used": ["Profil lancé", "Profile in use", "Perfil en uso", "Profilo in uso", "Используемый профиль"],
   "sav.use": ["Lancer sur ce profil", "Start on this profile", "Iniciar con este perfil", "Avvia con questo profilo", "Запускать с этим профилем"],

@@ -27,7 +27,7 @@ It finds your ports, downloads and updates them, and puts every setting one clic
 | 🎛️ **Settings** | Every setting the port exposes, searchable, with the port's own descriptions. |
 | ⌨️ **Controls** | Key remapping: click a key to replace it, add a second one, bind mouse buttons. |
 | 🧩 **Mods** | The port's `mods` folder: add, switch off or remove `.dll` / `.asi` mods, and start the game with or without them. |
-| 💾 **Saves** | Your saves per data profile, with mission and completion. Enable, disable, import: nothing is ever edited or deleted. |
+| 💾 **Saves** | Your saves per data profile, with mission and completion. Enable, disable, import, or copy them from one port to another: nothing is ever edited or deleted. |
 | 🔄 **Self-update** | A newer launcher installs itself when you open it. |
 
 ## How to use it

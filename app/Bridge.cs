@@ -139,6 +139,7 @@ sealed class Bridge
                     return ModsState();
                 case "saveToggle":
                 case "saveImport":
+                case "saveCopy":
                     ChangeSaves(action, m);
                     return SavesState();
                 case "open":
@@ -551,14 +552,22 @@ sealed class Bridge
     {
         PortInfo port;
         string active;
-        lock (_lock) { port = RequirePort(); active = _s.For(port.Folder).Profile; }
+        List<PortInfo> others;
+        lock (_lock) { port = RequirePort(); active = _s.For(port.Folder).Profile; others = _ports.Where(p => !SamePath(p.Folder, port.Folder)).ToList(); }
         var profiles = Ports.Profiles(port).Select(profile =>
         {
             string? title = Ports.TitleDir(Ports.DataDir(port, profile));
             return new { name = profile, folder = title, saves = title == null ? new List<SaveInfo>() : Saves.List(title) };
         }).ToList();
-        return new { profiles, active, running = Ports.GameRunning() };
+        // What "copy from" offers: the other ports' data folders that hold saves (two ports may share one folder).
+        var sources = others.SelectMany(o => Ports.Profiles(o).Select(profile => (port: o, profile, title: Ports.TitleDir(Ports.DataDir(o, profile)))))
+            .Where(x => x.title != null && !profiles.Any(mine => mine.folder != null && SamePath(mine.folder, x.title)))
+            .Select(x => new { folder = x.port.Folder, kind = x.port.Kind, version = x.port.Version, profile = x.profile, count = Saves.List(x.title!).Count })
+            .Where(x => x.count > 0).ToList();
+        return new { profiles, sources, active, running = Ports.GameRunning() };
     }
+
+    static bool SamePath(string a, string b) => Path.GetFullPath(a).TrimEnd('\\').Equals(Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
     void ChangeSaves(string action, JsonObject m)
     {
@@ -572,6 +581,17 @@ sealed class Bridge
             string? source = PickFolder(port.Folder, Title(m));
             if (source == null) return;
             Log($"saves imported into {profile}: {Saves.Import(title, source)} ({source})");
+            return;
+        }
+        if (action == "saveCopy")
+        {
+            // From another port on this PC: its saves are read, never changed.
+            string from = m["from"]?.GetValue<string>() ?? "", fromProfile = m["fromProfile"]?.GetValue<string>() ?? "data";
+            PortInfo source;
+            lock (_lock) source = _ports.FirstOrDefault(p => SamePath(p.Folder, from) && !SamePath(p.Folder, port.Folder)) ?? throw new AppError("bad_path", from);
+            if (!Ports.Profiles(source).Contains(fromProfile, StringComparer.OrdinalIgnoreCase)) throw new AppError("bad_path", fromProfile);
+            string origin = Ports.TitleDir(Ports.DataDir(source, fromProfile)) ?? throw new AppError("no_saves", from);
+            Log($"saves copied into {profile}: {Saves.Import(title, origin)} ({origin})");
             return;
         }
         string id = m["id"]?.GetValue<string>() ?? "";
