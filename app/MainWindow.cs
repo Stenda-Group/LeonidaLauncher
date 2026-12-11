@@ -22,7 +22,8 @@ sealed class MainWindow : Form
         .Where(n => n.StartsWith("www/") || n.StartsWith("www\\"))
         .ToDictionary(n => n[4..].Replace('\\', '/'), n => n, StringComparer.OrdinalIgnoreCase);
 
-    readonly WebView2 _view = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Background };
+    WebView2 _view = NewView();
+    int _revivals;
     readonly Bridge _bridge = new();
 
     public MainWindow()
@@ -41,6 +42,8 @@ sealed class MainWindow : Form
         });
         Load += async (_, _) => await Start();
     }
+
+    static WebView2 NewView() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Background };
 
     protected override void OnHandleCreated(EventArgs e)
     {
@@ -80,7 +83,9 @@ sealed class MainWindow : Form
             Close();
             return;
         }
-        var cw = _view.CoreWebView2;
+        var view = _view;
+        var cw = view.CoreWebView2;
+        cw.ProcessFailed += (_, e) => BeginInvoke(() => { if (view == _view) Revive(e.ProcessFailedKind); });
         cw.AddWebResourceRequestedFilter("https://leonida.launcher/*", CoreWebView2WebResourceContext.All);
         cw.WebResourceRequested += (_, e) =>
         {
@@ -102,6 +107,19 @@ sealed class MainWindow : Form
         cw.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://leonida.launcher/")) e.Cancel = true; };
         cw.NewWindowRequested += (_, e) => e.Handled = true;
         cw.Navigate("https://leonida.launcher/index.html");
+    }
+
+    // The browser behind the page can die: an overlay hooked into it (RivaTuner) crashes it at start now and then,
+    // and the window stayed empty. A new one takes its place; the page reloads and reads the launcher's state again.
+    // shortcut: after three revivals the window is left empty, show a message there if it ever happens.
+    async void Revive(CoreWebView2ProcessFailedKind kind)
+    {
+        if (kind == CoreWebView2ProcessFailedKind.RenderProcessExited) { _view.CoreWebView2.Reload(); return; }
+        if (kind != CoreWebView2ProcessFailedKind.BrowserProcessExited || ++_revivals > 3) return;
+        Controls.Remove(_view);
+        _view.Dispose();
+        Controls.Add(_view = NewView());
+        await Start();
     }
 
     async void Receive(object? sender, CoreWebView2WebMessageReceivedEventArgs e)

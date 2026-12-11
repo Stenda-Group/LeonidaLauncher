@@ -131,6 +131,8 @@ mettent à jour à leur ouverture suivante.
 - MFG Unlocker et XeSS sont figés aux versions 1.7.3 et 3.0.2 ; OptiScaler n'est pas installé.
 - Le réglage `mfg_unlocker` est lu dans le programme et la documentation de LarpCity ; il n'a pas été vu écrit par le jeu.
 - La signature des fichiers Streamline est contrôlée par le nom du signataire (NVIDIA), pas par la chaîne complète.
+- Un outil d'affichage greffé sur les jeux (RivaTuner, MSI Afterburner) peut faire planter le navigateur intégré
+  au démarrage : le lanceur le relance seul, trois fois au plus.
 - L'exe n'est pas signé : Windows peut demander confirmation au premier lancement, et sa mise à jour ne repose que
   sur le SHA-256 publié par GitHub.
 - Les sauvegardes ne se suppriment pas depuis le lanceur.
