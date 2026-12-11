@@ -343,7 +343,7 @@ sealed class Bridge
             if (Catalog.HasRuntimeScript(port))
             {
                 _taskPercent = -1;
-                Catalog.GetRuntimes(port, "D3D12,DLSS,FSR,SDL3", Log);
+                Catalog.GetRuntimes(port, Catalog.BaseRuntimes, Log);
             }
             lock (_lock)
             {
@@ -363,7 +363,7 @@ sealed class Bridge
     void Runtimes(PortInfo port)
     {
         if (!Catalog.HasRuntimeScript(port)) throw new AppError("unexpected", "runtimes");
-        Job("runtimes", port.Kind, _ => Catalog.GetRuntimes(port, "D3D12,DLSS,FSR,SDL3", Log));
+        Job("runtimes", port.Kind, _ => Catalog.GetRuntimes(port, Catalog.BaseRuntimes, Log));
     }
 
     // ---------------------------------------------------------------- frame generation: NGX or Streamline
@@ -488,6 +488,8 @@ sealed class Bridge
                     Catalog.UpdateOver(port, offer, Path.Combine(StoreOf(port), "Backups"), progress);
                     Found(port, null);
                     SetUpdate(port, "installed", offer.Tag);
+                    // A newer VODKA may pin newer runtimes: its script fetches only what changed.
+                    if (Catalog.HasRuntimeScript(port)) Catalog.GetRuntimes(port, Catalog.BaseRuntimes, Log);
                     return;
                 }
                 var installer = Installer(port);
@@ -609,7 +611,7 @@ sealed class Bridge
                 canSeriesS = !port.Script || switches.Contains("SeriesS"), canIntro = !port.Script || switches.Contains("Intro"),
                 seriesS = prefs.SeriesS, intro = prefs.Intro, profile = prefs.Profile, streamBudget = prefs.StreamBudget,
                 mods = prefs.Mods, modCount = Mods.List(Ports.ModsDir(port)).Count(f => f.On),
-                updatable = Updatable(port), canRuntimes = Catalog.HasRuntimeScript(port),
+                updatable = Updatable(port), canRuntimes = Catalog.RuntimesMissing(port),
                 fgBackend = fg, canFg, streamline = Catalog.StreamlineInstalled(port),
                 // builtIn: LarpCity unlocks RTX 40/50 itself, with no file.
                 mfg = new { on = mfgOn, file = Catalog.ExtraInstalled(port, Catalog.Mfg), builtIn = port.Script && _gpu.Series is 40 or 50 },
@@ -629,7 +631,7 @@ sealed class Bridge
             ports = _ports.Select(p => new
             {
                 folder = p.Folder, kind = p.Kind, version = p.Version, script = p.Script,
-                canRuntimes = Catalog.HasRuntimeScript(p), update = UpdateState(p),
+                canRuntimes = Catalog.RuntimesMissing(p), update = UpdateState(p),
             }),
             port = selected, update, log,
             task = _task == null ? null : new { kind = _task, detail = _taskDetail, percent = _taskPercent },

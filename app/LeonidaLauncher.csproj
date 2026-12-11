@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>LeonidaLauncher</AssemblyName>
     <RootNamespace>LeonidaLauncher</RootNamespace>
-    <Version>1.1.1</Version>
+    <Version>1.1.2</Version>
     <Product>Leonida Launcher</Product>
     <Description>One launcher for the GTA VI ports of the larp family (LarpCity, CNF, VODKA)</Description>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

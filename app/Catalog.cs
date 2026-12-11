@@ -337,6 +337,13 @@ static class Catalog
     static string RuntimeScript(PortInfo port) => Path.Combine(Path.GetDirectoryName(port.Core)!, @"scripts\get-runtimes.ps1");
     public static bool HasRuntimeScript(PortInfo port) => File.Exists(RuntimeScript(port));
 
+    // What the launcher asks VODKA's script for, and the main file of each: one of them absent and the port's card
+    // offers the download. shortcut: presence only, the script checks the SHA-256 it pins and runs at each install and update.
+    public const string BaseRuntimes = "D3D12,DLSS,FSR,SDL3";
+    static readonly string[] BaseRuntimeFiles = { @"D3D12\D3D12Core.dll", @"dlss\nvngx_dlss.dll", @"fsr\amd_fidelityfx_upscaler_dx12.dll", "SDL3.dll" };
+    public static bool RuntimesMissing(PortInfo port) =>
+        HasRuntimeScript(port) && BaseRuntimeFiles.Any(f => !File.Exists(Path.Combine(Path.GetDirectoryName(port.Core)!, f)));
+
     // VODKA's own downloader: it fetches each runtime from its publisher and checks the SHA-256 it pins for each.
     public static void GetRuntimes(PortInfo port, string components, Action<string> log)
     {

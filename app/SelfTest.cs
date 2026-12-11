@@ -364,8 +364,15 @@ static class SelfTest
             "param([ValidateSet('D3D12','DLSS','Streamline','FSR','SDL3')][string[]]$Components)\n" +
             "if ($Components -contains 'Streamline') { exit 3 }\nSet-Content (Join-Path $PSScriptRoot 'got.txt') ($Components -join '+')\n");
         var vodka = Ports.Inspect(spaced)!;
-        Catalog.GetRuntimes(vodka, "D3D12,DLSS,FSR,SDL3", _ => { });
+        Catalog.GetRuntimes(vodka, Catalog.BaseRuntimes, _ => { });
         Check("VODKA's script receives a list of components", File.ReadAllText(Path.Combine(spaced, @"scripts\got.txt")).Trim() == "D3D12+DLSS+FSR+SDL3");
+        bool before = Catalog.RuntimesMissing(vodka);
+        foreach (var f in new[] { @"D3D12\D3D12Core.dll", @"dlss\nvngx_dlss.dll", @"fsr\amd_fidelityfx_upscaler_dx12.dll", "SDL3.dll" })
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(spaced, f))!);
+            File.WriteAllText(Path.Combine(spaced, f), "x");
+        }
+        Check("the runtime download is offered only while a runtime is missing", before && !Catalog.RuntimesMissing(vodka) && !Catalog.RuntimesMissing(Ports.Inspect(stage)! with { Core = Path.Combine(port, "vodka.exe") }));
         Check("a failing script is reported with its exit code", Code(() => Catalog.GetRuntimes(vodka, "Streamline", _ => { })) == "runtimes");
     }
 
