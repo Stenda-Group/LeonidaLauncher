@@ -236,6 +236,9 @@ static class SelfTest
         File.WriteAllText(Path.Combine(package, "BUILD.txt"), File.ReadAllText(Path.Combine(package, "BUILD.txt")).Replace("(FULL)", "(UPDATE)"));
         File.WriteAllText(Path.Combine(package, "series-x.cmd"), "new script");
         File.WriteAllText(Path.Combine(package, @"bin\new.dll"), "new file");
+        File.WriteAllText(Path.Combine(package, "user.example.ps1"), "a file this launcher never heard of");
+        File.WriteAllText(Path.Combine(package, "user.ps1"), "someone else's settings");
+        File.WriteAllText(Path.Combine(port, "user.ps1"), "my settings");
         File.WriteAllText(Path.Combine(package, @"data\save"), "someone else's progress");
         File.WriteAllText(Path.Combine(package, "options.ini"), "frame_rate = 30\n");
         string zip = Path.Combine(root, "update.zip");
@@ -262,11 +265,22 @@ static class SelfTest
         installer.Install(release, zip, stage);
         installer.CleanStage(stage);
         Check("the update is installed", installer.Current().Tag == "v9.9.9" && Exe() == "new program" && File.Exists(Path.Combine(port, @"bin\new.dll")));
+        Check("a new file at the port's root comes with the update, the user's own stays",
+            File.Exists(Path.Combine(port, "user.example.ps1")) && File.ReadAllText(Path.Combine(port, "user.ps1")) == "my settings");
         Check("saves and the user's files are left alone", File.ReadAllText(Path.Combine(port, @"data\save")) == "my progress" && File.ReadAllText(Path.Combine(port, "options.ini")) == "frame_rate = 40\n");
         Check("saves were copied before the update", Directory.GetFiles(Path.Combine(store, "Backups"), "save", SearchOption.AllDirectories).Any(f => File.ReadAllText(f) == "my progress"));
 
         Check("one step back gives the previous version", installer.Rollback() == "v1.0.0" && Exe() == "old program" && !File.Exists(Path.Combine(port, @"bin\new.dll"))
             && installer.State().HeldTag == "v9.9.9" && File.ReadAllText(Path.Combine(port, @"data\save")) == "my progress");
+
+        string foreign = Path.Combine(root, "foreign.zip");
+        File.Copy(zip, foreign);
+        using (var archive = ZipFile.Open(foreign, ZipArchiveMode.Update))
+            using (var w = new StreamWriter(archive.CreateEntry("Larp/tools/x.dll").Open())) w.Write("x");
+        stage = installer.CreateStage();
+        Check("an archive with a folder that is not the port's is refused",
+            Code(() => installer.Install(release with { Digest = Files.Hash(foreign), Size = new FileInfo(foreign).Length }, foreign, stage)) == "update_archive" && Exe() == "old program");
+        installer.CleanStage(stage);
 
         File.WriteAllText(Path.Combine(port, "series-x.cmd"), "my own script");
         stage = installer.CreateStage();
@@ -409,6 +423,32 @@ static class SelfTest
         Saves.Enable(title, aside);
         list = Saves.List(title);
         Check("given back: it takes the slot, the other goes aside", list.Count == 3 && list.Count(s => s.Active) == 1 && list.All(s => s.Id != aside));
+        // Kept in step with another data folder: a missing save arrives, an equal one is left, an older one is replaced and kept.
+        string twin = Directory.CreateDirectory(Path.Combine(root, "saves-twin", "7952987A")).FullName;
+        Check("sync: a save the other folder lacks is copied, then nothing more", Saves.Sync(title, twin) == 1 && Saves.Sync(title, twin) == 0 && Saves.Sync(twin, title) == 0
+            && Saves.List(twin) is [{ Active: true, Error: null }]);
+        Check("sync: the date written in the save decides", Saves.Newer("2026-12-11T19:21:00", "2026-12-11T19:20:59") && !Saves.Newer("2026-12-11T19:21:00", "2026-12-11T19:21:00") && !Saves.Newer("", "2026-12-11T19:21:00"));
+        // With a second data profile on the test port holding one same slot at another date: the older one is replaced.
+        var mine = Saves.List(source!).Where(s => s.Active && s.Error == null).ToList();
+        foreach (var other in Directory.EnumerateDirectories(real, "data-*").Select(Ports.TitleDir).OfType<string>())
+        {
+            var shared = Saves.List(other).Where(s => s.Active && s.Error == null)
+                .Select(s => (theirs: s, ours: mine.FirstOrDefault(m => Path.GetFileName(m.Id) == Path.GetFileName(s.Id)))).FirstOrDefault(x => x.ours != null && x.ours.Date != x.theirs.Date);
+            if (shared.ours == null) continue;
+            string slot = Path.GetFileName(shared.ours.Id);
+            bool otherIsNewer = Saves.Newer(shared.theirs.Date, shared.ours.Date);
+            string older = Directory.CreateDirectory(Path.Combine(root, "saves-older", "7952987A")).FullName, newer = Directory.CreateDirectory(Path.Combine(root, "saves-newer", "7952987A")).FullName;
+            Saves.Sync(otherIsNewer ? source! : other, older);
+            Saves.Sync(otherIsNewer ? other : source!, newer);
+            string DateIn(string t) => Saves.List(t).First(s => s.Active && Path.GetFileName(s.Id) == slot).Date;
+            string latest = DateIn(newer);
+            Saves.Sync(older, newer);
+            bool kept = DateIn(newer) == latest && !Directory.Exists(Path.Combine(newer, "saves-replaced"));
+            Check("sync: an older save is replaced by the newer one and kept, never the other way",
+                kept && Saves.Sync(newer, older) >= 1 && DateIn(older) == latest
+                && Directory.EnumerateDirectories(Path.Combine(older, "saves-replaced"), slot, SearchOption.AllDirectories).Any() && Saves.Sync(newer, older) == 0);
+            break;
+        }
         Check("an id outside the saves is refused", Code(() => Saves.Disable(title, @"..\..\x\SARC0001~ab")) == "bad_path");
     }
 }

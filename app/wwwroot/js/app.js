@@ -300,6 +300,7 @@ function savesPage() {
       </div></div>`;
   };
   return `<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="ringgrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb347"/><stop offset=".55" stop-color="#ff5f8f"/><stop offset="1" stop-color="#a24bff"/></linearGradient></defs></svg>
+    <div class="set" style="margin-top:6px"><div><div class="t">${t('sav.sync')}</div><div class="d">${t('sav.syncD')}</div></div>${sw(S.syncSaves, 'syncSaves')}</div>
     <div class="note" style="margin-top:6px">${t('sav.hint')}${saves.running ? ` <b class="why">${t('err.game_running')}</b>` : ''}</div>
     ${saves.profiles.map(pr => `<h2>${esc(profileName(pr.name))} <small>${pr.saves.length}</small>${pr.name === saves.active ? `<span class="tag ok">${ICON.check}${t('sav.used')}</span>` : `<button class="btn small" data-act="useProfile" data-profile="${esc(pr.name)}">${t('sav.use')}</button>`}<span class="grow"></span>
       ${pr.folder ? `<button class="btn small" data-act="saveImport" data-profile="${esc(pr.name)}" ${saves.running ? 'disabled' : ''}>${ICON.plus}${t('sav.import')}</button>` : ''}
@@ -479,6 +480,7 @@ const ACTIONS = {
   preset: () => act('prefs', { seriesS: S.advice.seriesS }),
   win: d => { call('window', { do: d.do }).catch(() => { }); },
   autoUpdate: async () => { await act('prefs', { autoUpdate: !S.autoUpdate }); if (S.autoUpdate) checkQuietly(); },
+  syncSaves: () => act('prefs', { syncSaves: !S.syncSaves }),
   installFolder: () => act('installFolder', { title: t('pick.install') }),
   gameDir: () => act('gameDir', { title: t('home.gamedir') }),
   fg: d => act('fg', { backend: d.v }),

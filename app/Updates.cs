@@ -88,14 +88,10 @@ sealed class UpdateInstaller(string root, string store, Func<bool> isGameRunning
 {
     const string Exe = @"bin\larp.exe";
     const string Build = "BUILD.txt";
-    static readonly HashSet<string> RootFiles = new(StringComparer.OrdinalIgnoreCase)
-    {
-        Build, "README.txt", "LICENSE.txt", "controls.example.ini", "series-x.cmd", "series-s.cmd",
-        "configure.cmd", "update-from-old-folder.cmd", "2b-Optional-Defender-Exclusion-RunAsAdmin.bat"
-    };
+    // The user's own: an archive that carries one of these never replaces it.
     static readonly HashSet<string> Protected = new(StringComparer.OrdinalIgnoreCase)
     {
-        "data", "cache", "logs", "controls.ini", "options.ini", "game-dir.txt", "settings.ini"
+        "data", "cache", "logs", "mods", "controls.ini", "options.ini", "game-dir.txt", "settings.ini", "user.ps1", "user.env"
     };
     // The scripts of the stock v1.3.0 package: a script that differs from the last one installed is the user's and stops the update.
     static readonly Dictionary<string, string> Stock130Scripts = new(StringComparer.OrdinalIgnoreCase)
@@ -123,7 +119,8 @@ sealed class UpdateInstaller(string root, string store, Func<bool> isGameRunning
     // After a fresh install by the launcher: the package's scripts, as installed, are the stock ones to compare with later.
     public void Adopt()
     {
-        var scripts = RootFiles.Append(@"bin\launch.ps1").Append(@"bin\configure.ps1").Where(IsScript)
+        var scripts = Directory.EnumerateFiles(root).Select(f => Path.GetFileName(f)!).Where(n => !Protected.Contains(n))
+            .Append(@"bin\launch.ps1").Append(@"bin\configure.ps1").Where(IsScript)
             .Where(n => File.Exists(Files.Guarded(root, n))).ToDictionary(n => n, n => Files.Hash(Files.Guarded(root, n)), StringComparer.OrdinalIgnoreCase);
         Directory.CreateDirectory(store);
         Files.WriteJson(StateFile, new UpdateState(null, null, null, scripts));
@@ -335,10 +332,11 @@ sealed class UpdateInstaller(string root, string store, Func<bool> isGameRunning
         return files;
     }
 
-    // Only the port's own files are ever replaced: the listed ones at its root and what is under bin (Streamline aside).
+    // Only the port's own files are ever replaced: the files at its root (each release may bring new ones: v1.3.1
+    // added user.example.ps1, which a fixed list refused) and what is under bin (Streamline aside). Any other folder is refused.
     static string UpdatePath(string folder, string name, bool directory = false)
     {
-        if (IsStreamlinePath(name) || !(RootFiles.Contains(name) || name.StartsWith(@"bin\", StringComparison.OrdinalIgnoreCase) ||
+        if (IsStreamlinePath(name) || !((!directory && !name.Contains('\\')) || name.StartsWith(@"bin\", StringComparison.OrdinalIgnoreCase) ||
               (directory && name.Equals("bin", StringComparison.OrdinalIgnoreCase))))
             throw new AppError("update_archive", name);
         return Files.Guarded(folder, name);

@@ -85,6 +85,7 @@ sealed class Bridge
                 case "prefs":
                     if (m["language"]?.GetValue<string>() is { } language) _s.Language = language;
                     if (m["autoUpdate"] is { } a) _s.AutoUpdate = a.GetValue<bool>();
+                    if (m["syncSaves"] is { } sync) _s.SyncSaves = sync.GetValue<bool>();
                     if (Selected() is { } current)
                     {
                         var prefs = _s.For(current.Folder);
@@ -454,7 +455,36 @@ sealed class Bridge
         string dir = Ports.GameDir(port, prefs);
         if (!Ports.GameDirValid(dir)) throw new AppError("no_game", dir);
         Log($"{port.Kind} {port.Version} · Xbox Series {(prefs.SeriesS ? "S" : "X")} · {prefs.Profile}");
-        _game = Game.Start(port, prefs, Log, code => Log($"exit {code}"));
+        SyncSaves(port, pull: true);
+        _game = Game.Start(port, prefs, Log, code => { Log($"exit {code}"); if (!Ports.GameRunning()) SyncSaves(port, pull: false); });
+    }
+
+    // The same saves on every port (the launcher's setting): before a port starts it takes what the others hold
+    // newer, once it has stopped it gives them what it wrote. Between data profiles of the same name only (a port
+    // without that profile is left alone: two profiles are two games); a port that never ran has no data folder yet.
+    // A failure is logged and never stops the game from starting.
+    void SyncSaves(PortInfo port, bool pull)
+    {
+        try
+        {
+            List<PortInfo> others;
+            string profile;
+            lock (_lock)
+            {
+                if (!_s.SyncSaves) return;
+                profile = _s.For(port.Folder).Profile;
+                others = _ports.Where(p => !SamePath(p.Folder, port.Folder)).ToList();
+            }
+            if (Ports.TitleDir(Ports.DataDir(port, profile)) is not { } mine) return;
+            foreach (var other in others)
+            {
+                if (!Ports.Profiles(other).Contains(profile, StringComparer.OrdinalIgnoreCase)) continue;
+                if (Ports.TitleDir(Ports.DataDir(other, profile)) is not { } theirs || SamePath(theirs, mine)) continue;
+                int copied = pull ? Saves.Sync(theirs, mine) : Saves.Sync(mine, theirs);
+                if (copied > 0) Log($"saves synced: {copied} {(pull ? "from" : "to")} {other.Kind} {other.Version} ({theirs})");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or AppError) { Log("saves sync failed: " + ex.Message); }
     }
 
     // ---------------------------------------------------------------- updates (LarpCity: its UPDATE archives; VODKA: its package)
@@ -674,7 +704,7 @@ sealed class Bridge
         return new
         {
             version = Version, language = _s.Language, scanned = _scanned, running = Running(),
-            autoUpdate = _s.AutoUpdate, installFolder = _s.InstallFolder,
+            autoUpdate = _s.AutoUpdate, syncSaves = _s.SyncSaves, installFolder = _s.InstallFolder,
             ports = _ports.Select(p => new
             {
                 folder = p.Folder, kind = p.Kind, version = p.Version, script = p.Script,

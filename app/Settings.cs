@@ -32,6 +32,7 @@ sealed class AppSettings
     public List<string> ExtraFolders { get; set; } = new();  // folders the user added by hand
     public string Language { get; set; } = "";               // empty: the system's
     public bool AutoUpdate { get; set; }                     // port updates install themselves
+    public bool SyncSaves { get; set; }                      // the ports keep the same saves (copied before a start and after a stop)
     public string InstallFolder { get; set; } = "";          // where downloaded ports go; asked at the first install
     public Dictionary<string, PortPrefs> Ports { get; set; } = new();
 

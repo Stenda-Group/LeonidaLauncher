@@ -163,6 +163,32 @@ static class Saves
         return found.Count;
     }
 
+    // The date written in a save decides, not the files' times: a copy has the date of its original.
+    public static bool Newer(string date, string than) =>
+        DateTime.TryParse(date, null, System.Globalization.DateTimeStyles.RoundtripKind, out var a)
+        && DateTime.TryParse(than, null, System.Globalization.DateTimeStyles.RoundtripKind, out var b) && a > b;
+
+    // Brings one data folder up to date with another: each save the game sees in "from" that "to" lacks, or holds
+    // with an older date, is copied over. The one replaced is kept, in saves-replaced\ (the game does not look there).
+    // Returns how many were copied. shortcut: saves-replaced only grows (about 0.3 MB a save), prune it if it ever matters.
+    public static int Sync(string fromTitle, string toTitle)
+    {
+        var theirs = List(toTitle).Where(s => s.Active).GroupBy(s => Path.GetFileName(s.Id), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        string stamp = $"{DateTime.Now:yyyyMMdd-HHmmss-fff}";
+        int copied = 0;
+        foreach (var save in List(fromTitle).Where(s => s.Active && s.Error == null))
+        {
+            string name = Path.GetFileName(save.Id);
+            if (theirs.TryGetValue(name, out var held) && !Newer(save.Date, held.Date)) continue;
+            string target = held == null ? Path.Combine(Home(toTitle), name) : Resolve(toTitle, held.Id);
+            if (held != null) Directory.Move(target, Path.Combine(Directory.CreateDirectory(Path.Combine(toTitle, "saves-replaced", stamp)).FullName, name));
+            CopyTree(Resolve(fromTitle, save.Id), target);
+            copied++;
+        }
+        return copied;
+    }
+
     static void CopyTree(string source, string target)
     {
         Directory.CreateDirectory(target);
